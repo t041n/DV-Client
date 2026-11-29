@@ -249,8 +249,27 @@ impl ErrorDetector {
             };
         }
 
-        // 7. Check for Graphics / OpenGL / Driver Crashes
+        // 7a. Check for GLFW Video Mode / Resolution Failure (GLFW 65544)
+        if combined_text.contains("GLFW error 65544")
+            || combined_text.contains("Failed to set video mode")
+            || combined_text.contains("Graphics mode failed")
+        {
+            return CrashAnalysis {
+                exit_code,
+                category: "Display Video Mode Error".to_string(),
+                headline: "GLFW Video Mode Failure (65544)".to_string(),
+                explanation: "The graphics driver or display refused to switch to the requested video mode. This commonly occurs on dual-GPU laptops (NVIDIA Optimus / Intel iGPU) when exclusive fullscreen is requested or when a resolution/refresh rate is unsupported.".to_string(),
+                recommended_action: "Launch in Windowed or Borderless mode instead of exclusive fullscreen. Press F11 in-game for borderless fullscreen, or check GPU Selection in Settings.".to_string(),
+                log_excerpt: Self::extract_relevant_snippet(&recent_lines, "GLFW error 65544"),
+                crash_report_path: crash_report.map(|p| p.to_string_lossy().to_string()),
+                is_fatal: true,
+            };
+        }
+
+        // 7b. Check for General Graphics / OpenGL / Driver Crashes (GLFW 65542 / 65543 / 65545)
         if combined_text.contains("GLFW error 65542")
+            || combined_text.contains("GLFW error 65543")
+            || combined_text.contains("GLFW error 65545")
             || combined_text.contains("Pixel format not accelerated")
             || combined_text.contains("WGL: The driver does not appear to support OpenGL")
             || combined_text.contains("org.lwjgl.LWJGLException")
@@ -262,6 +281,29 @@ impl ErrorDetector {
                 explanation: "The graphics driver failed to initialize an accelerated OpenGL window for Minecraft.".to_string(),
                 recommended_action: "Update your GPU display drivers (NVIDIA / AMD / Intel) to the latest version, or change GPU Selection in Settings.".to_string(),
                 log_excerpt: Self::extract_relevant_snippet(&recent_lines, "GLFW"),
+                crash_report_path: crash_report.map(|p| p.to_string_lossy().to_string()),
+                is_fatal: true,
+            };
+        }
+
+        // 7c. Check for Mixin Injection / Mod Bytecode Conflicts
+        if combined_text.contains("MixinTransformerError")
+            || combined_text.contains("MixinApplyError")
+            || combined_text.contains("java.lang.NoSuchFieldError")
+            || combined_text.contains("java.lang.NoSuchMethodError")
+            || combined_text.contains("java.lang.IncompatibleClassChangeError")
+        {
+            let err_line = combined_text
+                .lines()
+                .find(|l| l.contains("NoSuchFieldError") || l.contains("NoSuchMethodError") || l.contains("MixinApplyError") || l.contains("IncompatibleClassChangeError"))
+                .unwrap_or("Mixin / Mod Incompatibility");
+            return CrashAnalysis {
+                exit_code,
+                category: "Mod Incompatibility".to_string(),
+                headline: "Mod Bytecode Conflict / Mixin Error".to_string(),
+                explanation: format!("A mod failed to inject bytecode or expected a different method/field signature: {}", err_line.trim()),
+                recommended_action: "Check the Live Console tab for the specific mod name causing the conflict, and update or remove that mod.".to_string(),
+                log_excerpt: Self::extract_relevant_snippet(&recent_lines, "NoSuchMethodError"),
                 crash_report_path: crash_report.map(|p| p.to_string_lossy().to_string()),
                 is_fatal: true,
             };

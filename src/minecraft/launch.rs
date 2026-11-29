@@ -59,7 +59,6 @@ pub fn get_performance_jvm_flags(preset: &str) -> Vec<String> {
         "zgc" => vec![
             "-XX:+UnlockExperimentalVMOptions".to_string(),
             "-XX:+UseZGC".to_string(),
-            "-XX:+ZGenerational".to_string(),
             "-XX:+DisableExplicitGC".to_string(),
             "-XX:+PerfDisableSharedMem".to_string(),
             "-XX:+UseStringDeduplication".to_string(),
@@ -216,10 +215,18 @@ impl LaunchArgumentBuilder {
             args.extend(get_performance_jvm_flags(preset));
         }
 
-        // 4. Custom user JVM flags (with whitespace and -Dkey=value normalization)
+        // 4. Custom user JVM flags (with whitespace, quote stripping, and -Dkey=value normalization)
         if let Some(ref custom_args) = ctx.custom_jvm_args {
             for arg in custom_args {
-                let trimmed = arg.trim();
+                let mut trimmed = arg.trim();
+                // Strip redundant enclosing quotes e.g. "-Xmx4G" or "-Dprop=value"
+                if (trimmed.starts_with('"') && trimmed.ends_with('"'))
+                    || (trimmed.starts_with('\'') && trimmed.ends_with('\''))
+                {
+                    if trimmed.len() >= 2 {
+                        trimmed = &trimmed[1..trimmed.len() - 1].trim();
+                    }
+                }
                 if !trimmed.is_empty() {
                     if trimmed.starts_with("-D") {
                         if let Some((k, v)) = trimmed.split_once('=') {
