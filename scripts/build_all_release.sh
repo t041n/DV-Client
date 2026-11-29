@@ -24,8 +24,8 @@ cd ../..
 python3 scripts/create_portable_zip.py
 
 echo "=== Step 6: Committing and Pushing to Git ==="
-git add version.json src/java_installer.rs frontend/src-tauri/src/commands/system.rs scripts/build_all_release.sh
-git commit -m "feat(system): robust multi-mirror Java installer and in-app auto updater" || true
+git add -A
+git commit -m "fix(discord): clean Minecraft logo asset URL and update release packages" || true
 git push origin main || true
 
 echo "=== Build Complete! ==="

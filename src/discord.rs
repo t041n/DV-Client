@@ -14,7 +14,7 @@ pub const DEFAULT_DISCORD_CLIENT_ID: &str = "1563967510506766608";
 pub const DISCORD_DV_LOGO_URL: &str =
     "https://raw.githubusercontent.com/t041n/DV-Client/main/assets/logo.png";
 pub const DISCORD_MINECRAFT_LOGO_URL: &str =
-    "https://raw.githubusercontent.com/t041n/DV-Client/main/assets/minecraft.png?v=2";
+    "https://raw.githubusercontent.com/t041n/DV-Client/main/assets/minecraft.png";
 
 #[derive(Clone, Debug)]
 pub enum DiscordAction {
