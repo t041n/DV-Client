@@ -206,32 +206,34 @@ impl InstallationPipeline {
             self.downloader.download_file(&task).await?;
         }
 
-        // Parse asset objects from index
-        if let Ok(content) = fs::read_to_string(&index_file) {
-            if let Ok(val) = serde_json::from_str::<Value>(&content) {
-                if let Some(objects) = val.get("objects").and_then(|o| o.as_object()) {
-                    for (name, obj) in objects {
-                        if let (Some(hash), Some(size)) = (
-                            obj.get("hash").and_then(|h| h.as_str()),
-                            obj.get("size").and_then(|s| s.as_u64()),
-                        ) {
-                            if hash.len() >= 2 {
-                                let prefix = &hash[..2];
-                                let obj_url = format!("{}/{}/{}", MOJANG_ASSET_BASE, prefix, hash);
-                                let obj_dest = config
-                                    .shared_assets_dir()
-                                    .join("objects")
-                                    .join(prefix)
-                                    .join(hash);
+        // Parse asset objects from index (on first installation or when missing verification stamp)
+        if !is_previously_verified {
+            if let Ok(content) = fs::read_to_string(&index_file) {
+                if let Ok(val) = serde_json::from_str::<Value>(&content) {
+                    if let Some(objects) = val.get("objects").and_then(|o| o.as_object()) {
+                        for (name, obj) in objects {
+                            if let (Some(hash), Some(size)) = (
+                                obj.get("hash").and_then(|h| h.as_str()),
+                                obj.get("size").and_then(|s| s.as_u64()),
+                            ) {
+                                if hash.len() >= 2 {
+                                    let prefix = &hash[..2];
+                                    let obj_url = format!("{}/{}/{}", MOJANG_ASSET_BASE, prefix, hash);
+                                    let obj_dest = config
+                                        .shared_assets_dir()
+                                        .join("objects")
+                                        .join(prefix)
+                                        .join(hash);
 
-                                download_tasks.push(DownloadTask {
-                                    url: obj_url,
-                                    destination: obj_dest,
-                                    sha1: Some(hash.to_string()),
-                                    sha256: None,
-                                    expected_size: Some(size),
-                                    display_name: Some(name.clone()),
-                                });
+                                    download_tasks.push(DownloadTask {
+                                        url: obj_url,
+                                        destination: obj_dest,
+                                        sha1: Some(hash.to_string()),
+                                        sha256: None,
+                                        expected_size: Some(size),
+                                        display_name: Some(name.clone()),
+                                    });
+                                }
                             }
                         }
                     }

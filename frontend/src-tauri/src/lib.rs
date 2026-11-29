@@ -126,6 +126,11 @@ pub fn run() {
             append_startup_log("7. Tauri setup() callback executing");
             let handle = app.handle().clone();
 
+            // Open launcher maximized covering full PC screen by default
+            if let Some(main_win) = app.get_webview_window("main") {
+                let _ = main_win.maximize();
+            }
+
             // Background task: activate Discord RPC on launch if enabled
             tauri::async_runtime::spawn(async move {
                 let enabled = cfg_for_setup.lock().await.config.privacy.enable_discord_rpc;
