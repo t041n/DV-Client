@@ -50,6 +50,14 @@ impl JavaInstaller {
                     "Adoptium Temurin 8 JRE Direct (x64)",
                     "https://github.com/adoptium/temurin8-binaries/releases/download/jdk8u442-b06/OpenJDK8U-jre_x64_windows_hotspot_8u442b06.zip",
                 ),
+                (
+                    "Azul Zulu 8 JRE (x64)",
+                    "https://cdn.azul.com/zulu/bin/zulu8.82.0.21-ca-jre8.0.432-win_x64.zip",
+                ),
+                (
+                    "Amazon Corretto 8 JRE (x64)",
+                    "https://corretto.aws/downloads/latest/amazon-corretto-8-x64-windows-jre.zip",
+                ),
             ],
             17 => {
                 if arch == "aarch64" {
@@ -72,6 +80,14 @@ impl JavaInstaller {
                         (
                             "Microsoft OpenJDK 17 (x64)",
                             "https://aka.ms/download-jdk/microsoft-jdk-17.0.14-windows-x64.zip",
+                        ),
+                        (
+                            "Azul Zulu 17 JRE (x64)",
+                            "https://cdn.azul.com/zulu/bin/zulu17.54.21-ca-jre17.0.13-win_x64.zip",
+                        ),
+                        (
+                            "Amazon Corretto 17 JRE (x64)",
+                            "https://corretto.aws/downloads/latest/amazon-corretto-17-x64-windows-jre.zip",
                         ),
                     ]
                 }
@@ -102,6 +118,14 @@ impl JavaInstaller {
                             "Adoptium Temurin 21 JRE Mirror (x64)",
                             "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.6%2B7/OpenJDK21U-jre_x64_windows_hotspot_21.0.6_7.zip",
                         ),
+                        (
+                            "Azul Zulu 21 JRE (x64)",
+                            "https://cdn.azul.com/zulu/bin/zulu21.38.21-ca-jre21.0.5-win_x64.zip",
+                        ),
+                        (
+                            "Amazon Corretto 21 JRE (x64)",
+                            "https://corretto.aws/downloads/latest/amazon-corretto-21-x64-windows-jre.zip",
+                        ),
                     ]
                 }
             }
@@ -121,43 +145,45 @@ impl JavaInstaller {
             "java"
         };
 
-        // Check direct bin/java.exe
+        // 1. Direct check in bin/
         let direct_bin = dir.join("bin").join(target_name);
         if direct_bin.exists() {
             return Some(dunce::simplified(&direct_bin).to_path_buf());
         }
 
-        // Check root/java.exe
+        // 2. Direct check in root
         let root_bin = dir.join(target_name);
         if root_bin.exists() {
             return Some(dunce::simplified(&root_bin).to_path_buf());
         }
 
-        // Walk 2 levels deep
-        if let Ok(entries) = fs::read_dir(dir) {
-            for entry in entries.flatten() {
-                let p = entry.path();
-                if p.is_dir() {
-                    let sub_bin = p.join("bin").join(target_name);
-                    if sub_bin.exists() {
-                        return Some(dunce::simplified(&sub_bin).to_path_buf());
-                    }
-                    if let Ok(sub_entries) = fs::read_dir(&p) {
-                        for sub_entry in sub_entries.flatten() {
-                            let sp = sub_entry.path();
-                            if sp.is_dir() {
-                                let sub_sub_bin = sp.join("bin").join(target_name);
-                                if sub_sub_bin.exists() {
-                                    return Some(dunce::simplified(&sub_sub_bin).to_path_buf());
-                                }
-                            }
+        // 3. Deep recursive search (up to 5 levels) to handle vendor-specific layouts (Adoptium, Zulu, Corretto, Microsoft)
+        fn search_deep(current: &Path, target: &str, depth: u32) -> Option<PathBuf> {
+            if depth > 5 {
+                return None;
+            }
+            if let Ok(entries) = fs::read_dir(current) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.is_dir() {
+                        let sub_bin = p.join("bin").join(target);
+                        if sub_bin.exists() {
+                            return Some(dunce::simplified(&sub_bin).to_path_buf());
+                        }
+                        let sub_root = p.join(target);
+                        if sub_root.exists() {
+                            return Some(dunce::simplified(&sub_root).to_path_buf());
+                        }
+                        if let Some(found) = search_deep(&p, target, depth + 1) {
+                            return Some(found);
                         }
                     }
                 }
             }
+            None
         }
 
-        None
+        search_deep(dir, target_name, 1)
     }
 
     /// Downloads and installs a specific Java major version (8, 17, 21) into `runtimes_dir/java-{version}`.
@@ -173,6 +199,21 @@ impl JavaInstaller {
         fs::create_dir_all(runtimes_dir)?;
         let runtimes_canonical = dunce::canonicalize(runtimes_dir)?;
         let install_dest = runtimes_canonical.join(format!("java-{}", version));
+
+        // 0. Instant Pre-check: If already installed and verified, skip network and return immediately
+        if let Some(existing_exe) = Self::find_java_in_directory(&install_dest) {
+            if let Some(info) = JavaDetector::inspect_executable(&existing_exe) {
+                if info.major_version == version || (version == 21 && info.major_version >= 21) {
+                    info!(
+                        "Java {} already installed and verified at: {:?}",
+                        version, existing_exe
+                    );
+                    progress_cb(1.0, &format!("Java {} runtime ready!", version));
+                    return Ok(existing_exe);
+                }
+            }
+        }
+
         let zip_temp_path = runtimes_canonical.join(format!("java-{}-download.zip", version));
 
         let client = Client::builder()
@@ -266,15 +307,13 @@ impl JavaInstaller {
             return Err(JavaInstallError::AllEndpointsFailed);
         }
 
-        // 2. Safe Extraction
-        progress_cb(0.78, "Preparing destination directory...");
-
-        // Clean up previous installation if present
-        if install_dest.exists() {
-            let _ = fs::remove_dir_all(&install_dest);
+        // 2. Safe Atomic Extraction via Staging Directory
+        let staging_dir = runtimes_canonical.join(format!("java-{}-extract-staging", version));
+        if staging_dir.exists() {
+            let _ = fs::remove_dir_all(&staging_dir);
         }
-        fs::create_dir_all(&install_dest)?;
-        let install_dest_canonical = dunce::canonicalize(&install_dest)?;
+        fs::create_dir_all(&staging_dir)?;
+        let staging_canonical = dunce::canonicalize(&staging_dir)?;
 
         progress_cb(0.80, &format!("Extracting Java {} runtime files...", version));
         let zip_file = File::open(&zip_temp_path)?;
@@ -322,10 +361,10 @@ impl JavaInstaller {
                 continue;
             }
 
-            let target_path = install_dest_canonical.join(&rel_path);
+            let target_path = staging_canonical.join(&rel_path);
 
             // Zip Slip protection
-            if !target_path.starts_with(&install_dest_canonical) {
+            if !target_path.starts_with(&staging_canonical) {
                 return Err(JavaInstallError::PathTraversal(member.name().to_string()));
             }
 
@@ -368,10 +407,27 @@ impl JavaInstaller {
         // Clean up temporary download file
         let _ = fs::remove_file(&zip_temp_path);
 
-        // 3. Locate and verify the java executable
-        progress_cb(0.96, &format!("Verifying Java {} runtime installation...", version));
+        // Verify staging directory contains java executable before committing
+        let _ = Self::find_java_in_directory(&staging_canonical)
+            .ok_or(JavaInstallError::InvalidRuntime)?;
 
-        let java_exe = Self::find_java_in_directory(&install_dest_canonical)
+        // Atomically replace destination directory
+        progress_cb(0.96, &format!("Finalizing Java {} runtime installation...", version));
+        if install_dest.exists() {
+            let _ = fs::remove_dir_all(&install_dest);
+        }
+        if fs::rename(&staging_canonical, &install_dest).is_err() {
+            let _ = fs::create_dir_all(&install_dest);
+            if let Ok(entries) = fs::read_dir(&staging_canonical) {
+                for entry in entries.flatten() {
+                    let dest_sub = install_dest.join(entry.file_name());
+                    let _ = fs::rename(entry.path(), dest_sub);
+                }
+            }
+            let _ = fs::remove_dir_all(&staging_canonical);
+        }
+
+        let java_exe = Self::find_java_in_directory(&install_dest)
             .ok_or(JavaInstallError::InvalidRuntime)?;
 
         info!("Located installed Java executable at: {:?}", java_exe);

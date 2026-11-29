@@ -1,0 +1,10 @@
+{
+  "version": "1.0.2",
+  "name": "Digital Vigital Launcher v1.0.2",
+  "tag_name": "v1.0.2",
+  "published_at": "2026-11-29T12:00:00Z",
+  "notes": "### What's New in v1.0.2:\n- **Instant Game Launch**: Fast-path bypass for verified instances eliminates asset verification wait times.\n- **Full PC Screen Experience**: Launcher window automatically opens maximized; Minecraft launches in full PC screen resolution.\n- **High-Res 3D Minecraft RPC**: Discord presence showcases an authentic 3D isometric Grass Block with the classic Minecraft title logo and corner DV badge.\n- **Smart Java Installer**: Multi-mirror redundancy (Adoptium, Microsoft, Azul Zulu, Amazon Corretto) with safe atomic extraction and instant pre-checks.\n- **In-App Auto Updater**: 1-Click updates directly inside the launcher without opening a browser or touching your Minecraft worlds, instances, accounts, or configs.",
+  "html_url": "https://github.com/t041n/DV-Client/releases",
+  "download_url": "https://github.com/t041n/DV-Client/releases/download/v1.0.2/DigitalVigital-Setup-1.0.2.exe",
+  "portable_url": "https://github.com/t041n/DV-Client/releases/download/v1.0.2/DigitalVigital-v1.0.2-windows-x64-portable.zip"
+}
