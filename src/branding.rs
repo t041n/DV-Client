@@ -16,10 +16,10 @@ pub const ORGANIZATION_NAME: &str = "Digital Vigital";
 pub const USER_AGENT: &str = "DigitalVigital/1.0.2 (Rust x64; DV Edition)";
 
 // Official Community & Project URLs
-pub const WEBSITE_URL: &str = "https://digitalvigital.fun/minecraft";
+pub const WEBSITE_URL: &str = "https://mc.digitalvigital.fun";
 pub const DISCORD_URL: &str = "https://discord.gg/flex-dv";
-pub const PROJECT_URL: &str = "https://digitalvigital.fun/minecraft";
-pub const DOCUMENTATION_URL: &str = "https://digitalvigital.fun/minecraft";
+pub const PROJECT_URL: &str = "https://mc.digitalvigital.fun";
+pub const DOCUMENTATION_URL: &str = "https://mc.digitalvigital.fun";
 pub const SUPPORT_URL: &str = "https://discord.gg/flex-dv";
 pub const SECURITY_CONTACT: &str = "admin@digitalvigital.fun";
 

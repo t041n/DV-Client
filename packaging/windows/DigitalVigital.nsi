@@ -11,7 +11,7 @@ SetCompressor /SOLID lzma
 !define PRODUCT_SHORT_NAME "Digital Vigital"
 !define PRODUCT_VERSION "1.0.2"
 !define PRODUCT_PUBLISHER "Digital Vigital"
-!define PRODUCT_WEB_SITE "https://digitalvigital.fun/minecraft"
+!define PRODUCT_WEB_SITE "https://mc.digitalvigital.fun"
 !define PRODUCT_EXE "dv-launcher-app.exe"
 !define PRODUCT_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}"
 
@@ -108,6 +108,7 @@ Section "MainSection" SEC01
     File "..\..\WebView2Loader.dll"
     File "..\..\assets\logo.png"
     File "..\..\assets\logo.ico"
+    File "..\..\assets\minecraft.png"
     CreateDirectory "$INSTDIR\assets\mods"
     File "/oname=assets\mods\dvclient-fabric-1.0.0.jar" "..\..\assets\mods\dvclient-fabric-1.0.0.jar"
     File "..\..\README.md"

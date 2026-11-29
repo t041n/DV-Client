@@ -10,9 +10,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
 use tracing::{debug, info};
 
-pub const DEFAULT_DISCORD_CLIENT_ID: &str = "1468995670797975614";
-pub const DISCORD_LOGO_URL: &str =
+pub const DEFAULT_DISCORD_CLIENT_ID: &str = "1563967510506766608";
+pub const DISCORD_DV_LOGO_URL: &str =
     "https://raw.githubusercontent.com/t041n/DV-Client/main/assets/logo.png";
+pub const DISCORD_MINECRAFT_LOGO_URL: &str =
+    "https://raw.githubusercontent.com/t041n/DV-Client/main/assets/minecraft.png";
 
 #[derive(Clone, Debug)]
 pub enum DiscordAction {
@@ -335,15 +337,15 @@ async fn dispatch_activity<S: tokio::io::AsyncWriteExt + tokio::io::AsyncReadExt
                 "details": details,
                 "state": state,
                 "assets": {
-                    "large_image": DISCORD_LOGO_URL,
-                    "large_text": "DV Client (Digital Vigital)",
-                    "small_image": DISCORD_LOGO_URL,
-                    "small_text": "DV Turbo Engine"
+                    "large_image": DISCORD_MINECRAFT_LOGO_URL,
+                    "large_text": "Minecraft",
+                    "small_image": DISCORD_DV_LOGO_URL,
+                    "small_text": "DV Client"
                 },
                 "buttons": [
                     {
-                        "label": "Play on DV Client",
-                        "url": "https://digitalvigital.fun/minecraft"
+                        "label": "Download DV Client",
+                        "url": "https://mc.digitalvigital.fun"
                     },
                     {
                         "label": "Join Discord",

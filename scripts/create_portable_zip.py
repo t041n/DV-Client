@@ -18,6 +18,8 @@ with zipfile.ZipFile(release_zip, "w", zipfile.ZIP_DEFLATED) as z:
         z.write("assets/logo.png", "logo.png")
     if os.path.exists("assets/logo.ico"):
         z.write("assets/logo.ico", "logo.ico")
+    if os.path.exists("assets/minecraft.png"):
+        z.write("assets/minecraft.png", "minecraft.png")
     if os.path.exists("assets/mods/dvclient-fabric-1.0.0.jar"):
         z.write("assets/mods/dvclient-fabric-1.0.0.jar", "assets/mods/dvclient-fabric-1.0.0.jar")
     if os.path.exists("README.md"):
