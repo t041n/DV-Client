@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
 use tracing::{debug, info};
 
-pub const DEFAULT_DISCORD_CLIENT_ID: &str = "1341050215758069811";
+pub const DEFAULT_DISCORD_CLIENT_ID: &str = "1468995670797975614";
 pub const DISCORD_LOGO_URL: &str =
     "https://raw.githubusercontent.com/t041n/DV-Client/main/assets/logo.png";
 
