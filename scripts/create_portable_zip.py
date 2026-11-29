@@ -2,7 +2,7 @@ import zipfile
 import os
 
 os.chdir('/mnt/d/projects/dv-client')
-release_zip = "dist/DigitalVigital-v1.0.2-windows-x64-portable.zip"
+release_zip = "dist/DigitalVigital-v1.1.0-windows-x64-portable.zip"
 
 if os.path.exists(release_zip):
     os.remove(release_zip)
