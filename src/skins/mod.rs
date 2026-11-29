@@ -800,20 +800,14 @@ pub fn ensure_in_game_skin_pack<P: AsRef<Path>>(
         }
     }
 
-    // 6. Ensure options.txt automatically enables DV_Universal_Skin and starts game in Fullscreen
+    // 6. Ensure options.txt automatically enables DV_Universal_Skin
     let options_path = game_dir.join("options.txt");
     let modern_entry = "file/DV_Universal_Skin";
     if options_path.exists() {
         if let Ok(content) = fs::read_to_string(&options_path) {
             let mut new_lines = Vec::new();
             let mut replaced = false;
-            let mut replaced_fullscreen = false;
             for line in content.lines() {
-                if line.starts_with("fullscreen:") {
-                    new_lines.push("fullscreen:true".to_string());
-                    replaced_fullscreen = true;
-                    continue;
-                }
                 if line.starts_with("resourcePacks:") {
                     let mut list = line.to_string();
                     // Strip any malformed legacy un-prefixed entry
@@ -851,14 +845,11 @@ pub fn ensure_in_game_skin_pack<P: AsRef<Path>>(
             if !replaced {
                 new_lines.push(format!("resourcePacks:[\"vanilla\",\"{}\"]", modern_entry));
             }
-            if !replaced_fullscreen {
-                new_lines.push("fullscreen:true".to_string());
-            }
             let _ = fs::write(&options_path, new_lines.join("\n"));
         }
     } else {
         let default_options = format!(
-            "resourcePacks:[\"vanilla\",\"{}\"]\nincompatibleResourcePacks:[]\nfullscreen:true\n",
+            "resourcePacks:[\"vanilla\",\"{}\"]\nincompatibleResourcePacks:[]\n",
             modern_entry
         );
         let _ = fs::write(&options_path, default_options);

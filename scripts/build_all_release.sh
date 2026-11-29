@@ -25,7 +25,7 @@ python3 scripts/create_portable_zip.py
 
 echo "=== Step 6: Committing and Pushing to Git ==="
 git add -A
-git commit -m "release: v1.1.0 - multi-mirror Java installer, in-app auto updater, 3D Minecraft RPC, and instant launch" || true
+git commit -m "fix(launch): remove forced exclusive fullscreen argument to fix GLFW error 65544 on dual-GPU laptops" || true
 git push origin main || true
 
 echo "=== Build Complete! ==="

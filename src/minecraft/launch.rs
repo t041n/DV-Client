@@ -424,10 +424,7 @@ impl LaunchArgumentBuilder {
             raw_game_args.push(ctx.game_dir.to_string_lossy().to_string());
         }
 
-        // 12. Resolution dimensions & Fullscreen
-        if !raw_game_args.iter().any(|a| a == "--fullscreen") {
-            raw_game_args.push("--fullscreen".to_string());
-        }
+        // 12. Resolution dimensions (safe window dimensions without forced exclusive fullscreen mode)
         if ctx.window_width > 0 && ctx.window_height > 0 {
             if !raw_game_args.iter().any(|a| a == "--width") {
                 raw_game_args.push("--width".to_string());
