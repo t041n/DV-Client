@@ -476,6 +476,48 @@ pub async fn launch_game(
             child_pid,
             Some(&inst.mod_loader),
         );
+
+        // Spawn live in-game presence polling task for dv_presence.json
+        let rpc = state.discord_rpc.clone();
+        let sup = state.supervisor.clone();
+        let presence_file = game_dir.join("dv_presence.json");
+        let show_elapsed = config_clone.privacy.discord_show_elapsed_time;
+
+        tokio::spawn(async move {
+            let mut last_modified = None;
+            while sup.is_active() {
+                tokio::time::sleep(tokio::time::Duration::from_millis(1500)).await;
+                if let Ok(meta) = std::fs::metadata(&presence_file) {
+                    if let Ok(mtime) = meta.modified() {
+                        if last_modified != Some(mtime) {
+                            last_modified = Some(mtime);
+                            if let Ok(content) = std::fs::read_to_string(&presence_file) {
+                                if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
+                                    let state_str = val.get("state").and_then(|s| s.as_str()).unwrap_or("Playing Minecraft");
+                                    let details_str = val.get("details").and_then(|s| s.as_str()).unwrap_or("DV Turbo Client");
+                                    let sub_state = val.get("sub_state").and_then(|s| s.as_str()).unwrap_or("");
+
+                                    let final_state = if !sub_state.is_empty() {
+                                        format!("{} • {}", state_str, sub_state)
+                                    } else {
+                                        state_str.to_string()
+                                    };
+
+                                    rpc.set_custom_activity(
+                                        final_state,
+                                        details_str,
+                                        show_elapsed,
+                                        sup.get_child_pid(),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Cleanup on game exit
+            let _ = std::fs::remove_file(&presence_file);
+        });
     }
 
     // Update last_played on instance
@@ -506,6 +548,22 @@ pub async fn launch_game(
 #[tauri::command]
 pub async fn stop_game(state: State<'_, AppState>) -> Result<(), String> {
     state.supervisor.terminate().await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn update_launcher_activity(
+    tab: String,
+    details: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let cfg = state.config_mgr.lock().await;
+    if !cfg.config.privacy.enable_discord_rpc {
+        return Ok(());
+    }
+    if !state.supervisor.is_active() {
+        state.discord_rpc.set_in_launcher_view(&tab, details.as_deref());
+    }
     Ok(())
 }
 

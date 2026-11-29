@@ -52,11 +52,71 @@ impl DiscordRpcHandle {
     }
 
     pub fn set_in_launcher(&self) {
+        self.set_in_launcher_view("play", None);
+    }
+
+    pub fn set_in_launcher_view(&self, view: &str, subtext: Option<&str>) {
+        let (state, details) = match view.to_lowercase().as_str() {
+            "instances" | "profiles" => (
+                "Browsing Profiles".to_string(),
+                subtext.map(|s| s.to_string()).unwrap_or_else(|| "Managing Minecraft Profiles".to_string()),
+            ),
+            "mods" => (
+                "Mod Marketplace".to_string(),
+                subtext.map(|s| s.to_string()).unwrap_or_else(|| "Exploring Mods & Addons".to_string()),
+            ),
+            "skins" => (
+                "Customizing Cosmetics".to_string(),
+                subtext.map(|s| s.to_string()).unwrap_or_else(|| "Wardrobe & Capes".to_string()),
+            ),
+            "settings" => (
+                "Configuring Settings".to_string(),
+                subtext.map(|s| s.to_string()).unwrap_or_else(|| "DV Turbo Engine Tuning".to_string()),
+            ),
+            "console" => (
+                "Viewing Launcher Logs".to_string(),
+                "Diagnostics & Console".to_string(),
+            ),
+            "about" => (
+                "About Digital Vigital".to_string(),
+                format!("Version {}", branding::APP_VERSION),
+            ),
+            _ => (
+                "In Launcher • Ready to Play".to_string(),
+                subtext.map(|s| s.to_string()).unwrap_or_else(|| branding::DISCORD_RPC_DETAILS.to_string()),
+            ),
+        };
+
         let _ = self.tx.send(DiscordAction::SetActivity {
-            state: "In Launcher • Idle".to_string(),
-            details: branding::DISCORD_RPC_DETAILS.to_string(),
+            state,
+            details,
             start_time: None,
             pid: None,
+        });
+    }
+
+    pub fn set_custom_activity(
+        &self,
+        state: impl Into<String>,
+        details: impl Into<String>,
+        show_elapsed: bool,
+        game_pid: Option<u32>,
+    ) {
+        let now = if show_elapsed {
+            Some(
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0),
+            )
+        } else {
+            None
+        };
+        let _ = self.tx.send(DiscordAction::SetActivity {
+            state: state.into(),
+            details: details.into(),
+            start_time: now,
+            pid: game_pid,
         });
     }
 

@@ -285,6 +285,7 @@ pub fn run() {
             delete_favorite_server,
             launch_game,
             stop_game,
+            update_launcher_activity,
             get_game_status,
             get_last_crash_analysis,
             get_latest_logs,

@@ -210,6 +210,10 @@ export const TauriService = {
     return invoke("stop_game");
   },
 
+  updateLauncherActivity(tab: string, details?: string | null): Promise<void> {
+    return invoke("update_launcher_activity", { tab, details: details || null });
+  },
+
   getGameStatus(): Promise<string> {
     return invoke("get_game_status");
   },

@@ -154,6 +154,27 @@ export class LauncherState {
   toastMessage = $state("");
   toastTimeout: any = null;
 
+  setActiveTab(tab: Tab) {
+    this.activeTab = tab;
+    let detail = "";
+    if (tab === "play") {
+      detail = this.activeInstance ? `${this.activeInstance.name} (${this.activeInstance.minecraft_version})` : "Ready to Play";
+    } else if (tab === "instances") {
+      detail = `Managing ${this.instances.length} Profiles`;
+    } else if (tab === "mods") {
+      detail = "Exploring Mod Marketplace";
+    } else if (tab === "skins") {
+      detail = "Wardrobe & Capes";
+    } else if (tab === "settings") {
+      detail = "DV Turbo Tuning";
+    } else if (tab === "console") {
+      detail = "Launcher Diagnostics";
+    } else if (tab === "about") {
+      detail = `Digital Vigital v${this.launcherInfo.version}`;
+    }
+    TauriService.updateLauncherActivity(tab, detail).catch(() => {});
+  }
+
   showToast(msg: string) {
     this.toastMessage = msg;
     if (this.toastTimeout) clearTimeout(this.toastTimeout);
@@ -177,6 +198,7 @@ export class LauncherState {
     await this.loadMinecraftVersions();
     await this.loadPlayerSkin();
     await this.loadFavoriteServers();
+    this.setActiveTab(this.activeTab);
 
     // Check for launcher updates in background
     this.checkForUpdates(false).catch(() => {});
@@ -322,6 +344,9 @@ export class LauncherState {
       await this.loadInstalledMods();
       this.fetchModsForSelectedProfile();
       this.showToast("Profile selected!");
+      if (this.activeTab === "play") {
+        this.setActiveTab("play");
+      }
     } catch (e) {
       this.showToast("Error selecting profile: " + e);
     }

@@ -47,7 +47,7 @@
     <!-- Navigation Tabs -->
     <nav class="space-y-1.5 font-sans">
       <button
-        onclick={() => (launcher.activeTab = "play")}
+        onclick={() => launcher.setActiveTab("play")}
         class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer {launcher.activeTab ===
         'play'
           ? 'bg-red-500/15 text-red-400 border border-red-500/30 shadow-lg shadow-red-500/10'
@@ -62,7 +62,7 @@
       </button>
 
       <button
-        onclick={() => (launcher.activeTab = "instances")}
+        onclick={() => launcher.setActiveTab("instances")}
         class="w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer {launcher.activeTab ===
         'instances'
           ? 'bg-red-500/15 text-red-400 border border-red-500/30 shadow-lg shadow-red-500/10'
@@ -84,7 +84,7 @@
       </button>
 
       <button
-        onclick={() => (launcher.activeTab = "mods")}
+        onclick={() => launcher.setActiveTab("mods")}
         class="w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer {launcher.activeTab ===
         'mods'
           ? 'bg-red-500/15 text-red-400 border border-red-500/30 shadow-lg shadow-red-500/10'
@@ -108,7 +108,7 @@
       </button>
 
       <button
-        onclick={() => (launcher.activeTab = "skins")}
+        onclick={() => launcher.setActiveTab("skins")}
         class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer {launcher.activeTab ===
         'skins'
           ? 'bg-red-500/15 text-red-400 border border-red-500/30 shadow-lg shadow-red-500/10'
@@ -123,7 +123,7 @@
       </button>
 
       <button
-        onclick={() => (launcher.activeTab = "settings")}
+        onclick={() => launcher.setActiveTab("settings")}
         class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer {launcher.activeTab ===
         'settings'
           ? 'bg-red-500/15 text-red-400 border border-red-500/30 shadow-lg shadow-red-500/10'
@@ -138,7 +138,7 @@
       </button>
 
       <button
-        onclick={() => (launcher.activeTab = "console")}
+        onclick={() => launcher.setActiveTab("console")}
         class="w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer {launcher.activeTab ===
         'console'
           ? 'bg-red-500/15 text-red-400 border border-red-500/30 shadow-lg shadow-red-500/10'
@@ -159,7 +159,7 @@
       </button>
 
       <button
-        onclick={() => (launcher.activeTab = "about")}
+        onclick={() => launcher.setActiveTab("about")}
         class="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer {launcher.activeTab ===
         'about'
           ? 'bg-red-500/15 text-red-400 border border-red-500/30 shadow-lg shadow-red-500/10'
