@@ -182,9 +182,19 @@ impl InstallationPipeline {
         fs::create_dir_all(&index_dir)?;
         let index_file = index_dir.join(format!("{}.json", package.asset_index.id));
 
-        if !index_file.exists()
-            || !crate::security::hashes::verify_file_sha1(&index_file, &package.asset_index.sha1)
-        {
+        let verified_stamp = version_dir.join(".verified_ok");
+        let is_previously_verified = verified_stamp.exists();
+
+        let index_valid = if is_previously_verified && index_file.exists() {
+            fs::metadata(&index_file)
+                .map(|m| m.len() == package.asset_index.size)
+                .unwrap_or(false)
+        } else {
+            index_file.exists()
+                && crate::security::hashes::verify_file_sha1(&index_file, &package.asset_index.sha1)
+        };
+
+        if !index_valid {
             let task = DownloadTask {
                 url: package.asset_index.url.clone(),
                 destination: index_file.clone(),
@@ -231,25 +241,49 @@ impl InstallationPipeline {
 
         // 4. Download all artifacts with progress reporting
         set_status(&format!(
-            "Downloading {} required components...",
+            "Verifying {} required components...",
             download_tasks.len()
         ));
         self.downloader
-            .download_all(download_tasks, progress_cb)
+            .download_all_with_mode(download_tasks, progress_cb, is_previously_verified)
             .await?;
 
-        // 5. Extract native libraries safely in parallel
-        set_status(&format!(
-            "Extracting native libraries into {:?}...",
-            natives_dir
-        ));
-        {
-            use rayon::prelude::*;
-            native_archives_to_extract.par_iter().for_each(|archive| {
-                if archive.exists() {
-                    let _ = extract_natives(archive, &natives_dir, &[]);
-                }
-            });
+        if !is_previously_verified {
+            let _ = fs::write(&verified_stamp, version_id.as_bytes());
+        }
+
+        // 5. Extract native libraries safely in parallel (skip if already extracted for this version)
+        let natives_stamp_path = natives_dir.join(".natives_stamp");
+        let expected_stamp: String = native_archives_to_extract
+            .iter()
+            .map(|p| {
+                let sz = fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+                format!("{}:{}", p.file_name().unwrap_or_default().to_string_lossy(), sz)
+            })
+            .collect::<Vec<_>>()
+            .join("|");
+
+        let natives_already_extracted = fs::read_to_string(&natives_stamp_path)
+            .map(|s| s == expected_stamp)
+            .unwrap_or(false)
+            && fs::read_dir(&natives_dir)
+                .map(|mut d| d.any(|e| e.map(|x| x.file_name() != ".natives_stamp").unwrap_or(false)))
+                .unwrap_or(false);
+
+        if !natives_already_extracted {
+            set_status(&format!(
+                "Extracting native libraries into {:?}...",
+                natives_dir
+            ));
+            {
+                use rayon::prelude::*;
+                native_archives_to_extract.par_iter().for_each(|archive| {
+                    if archive.exists() {
+                        let _ = extract_natives(archive, &natives_dir, &[]);
+                    }
+                });
+            }
+            let _ = fs::write(&natives_stamp_path, expected_stamp);
         }
 
         set_status("Installation, verification, and extraction complete!");

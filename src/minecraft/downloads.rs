@@ -269,11 +269,25 @@ impl AsyncDownloader {
         Ok(())
     }
 
-    /// Execute concurrent download of tasks with bounded concurrency.
+    /// Execute concurrent download of tasks with bounded concurrency (full hash verification).
     pub async fn download_all<F>(
         &self,
         tasks: Vec<DownloadTask>,
         progress_callback: Option<F>,
+    ) -> Result<bool, DownloadError>
+    where
+        F: Fn(DownloadProgress) + Send + Sync + 'static,
+    {
+        self.download_all_with_mode(tasks, progress_callback, false).await
+    }
+
+    /// Execute concurrent download of tasks. When `fast_size_check` is true, existing files
+    /// whose size matches `expected_size` skip redundant SHA-1 disk reads for instant repeat launches.
+    pub async fn download_all_with_mode<F>(
+        &self,
+        tasks: Vec<DownloadTask>,
+        progress_callback: Option<F>,
+        fast_size_check: bool,
     ) -> Result<bool, DownloadError>
     where
         F: Fn(DownloadProgress) + Send + Sync + 'static,
@@ -295,16 +309,16 @@ impl AsyncDownloader {
         let (already_valid, pending_tasks): (Vec<DownloadTask>, Vec<DownloadTask>) = {
             use rayon::prelude::*;
             tasks.into_par_iter().partition(|task| {
-                if !task.destination.exists() {
-                    return false;
-                }
+                let meta = match fs::metadata(&task.destination) {
+                    Ok(m) if m.is_file() => m,
+                    _ => return false,
+                };
                 if let Some(expected_size) = task.expected_size {
-                    if let Ok(meta) = fs::metadata(&task.destination) {
-                        if meta.len() != expected_size {
-                            return false;
-                        }
-                    } else {
+                    if meta.len() != expected_size {
                         return false;
+                    }
+                    if fast_size_check {
+                        return true;
                     }
                 }
                 if let Some(ref sha1) = task.sha1 {

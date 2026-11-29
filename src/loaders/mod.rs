@@ -298,10 +298,86 @@ impl ModLoaderClient {
     ) -> Result<ModLoaderLaunchInfo, LoaderError> {
         let name_lower = loader_name.trim().to_lowercase();
         let mut info = ModLoaderLaunchInfo::default();
+        let cache_dir = libraries_dir.join(".loader_cache");
+        let _ = std::fs::create_dir_all(&cache_dir);
 
         match name_lower.as_str() {
-            "fabric" => {
-                let profile = self.get_fabric_profile(mc_version, loader_version).await?;
+            "fabric" | "quilt" => {
+                let is_quilt = name_lower == "quilt";
+                let resolved_ver = match loader_version {
+                    Some(v) if !v.trim().is_empty() => v.to_string(),
+                    _ => {
+                        let latest_cache =
+                            cache_dir.join(format!("{}_{}_latest.txt", name_lower, mc_version));
+                        let cached_ver = std::fs::metadata(&latest_cache).ok().and_then(|meta| {
+                            let age = meta
+                                .modified()
+                                .ok()
+                                .and_then(|t| std::time::SystemTime::now().duration_since(t).ok())?;
+                            if age < Duration::from_secs(6 * 3600) {
+                                std::fs::read_to_string(&latest_cache)
+                                    .ok()
+                                    .map(|s| s.trim().to_string())
+                                    .filter(|s| !s.is_empty())
+                            } else {
+                                None
+                            }
+                        });
+
+                        if let Some(v) = cached_ver {
+                            v
+                        } else {
+                            let loaders = if is_quilt {
+                                self.get_quilt_loaders(mc_version).await?
+                            } else {
+                                self.get_fabric_loaders(mc_version).await?
+                            };
+                            let default_ver = if is_quilt { "0.27.1" } else { "0.16.10" };
+                            let selected = loaders
+                                .iter()
+                                .find(|l| l.stable)
+                                .or_else(|| loaders.first())
+                                .map(|l| l.version.clone())
+                                .unwrap_or_else(|| default_ver.to_string());
+                            let _ = std::fs::write(&latest_cache, &selected);
+                            selected
+                        }
+                    }
+                };
+
+                let profile_cache = cache_dir.join(format!(
+                    "{}_{}_{}_profile.json",
+                    name_lower, mc_version, resolved_ver
+                ));
+                let profile: FabricProfile = if let Ok(content) =
+                    std::fs::read_to_string(&profile_cache)
+                {
+                    match serde_json::from_str(&content) {
+                        Ok(p) => p,
+                        Err(_) => {
+                            let p = if is_quilt {
+                                self.get_quilt_profile(mc_version, Some(&resolved_ver)).await?
+                            } else {
+                                self.get_fabric_profile(mc_version, Some(&resolved_ver)).await?
+                            };
+                            if let Ok(json) = serde_json::to_string(&p) {
+                                let _ = std::fs::write(&profile_cache, json);
+                            }
+                            p
+                        }
+                    }
+                } else {
+                    let p = if is_quilt {
+                        self.get_quilt_profile(mc_version, Some(&resolved_ver)).await?
+                    } else {
+                        self.get_fabric_profile(mc_version, Some(&resolved_ver)).await?
+                    };
+                    if let Ok(json) = serde_json::to_string(&p) {
+                        let _ = std::fs::write(&profile_cache, json);
+                    }
+                    p
+                };
+
                 info.main_class = Some(profile.main_class.clone());
 
                 if let Some(ref args) = profile.arguments {
@@ -323,65 +399,49 @@ impl ModLoaderClient {
                     }
                 }
 
-                // Download libraries into shared libraries dir
-                for lib in &profile.libraries {
-                    if let (Some(rel_path), Some(dl_url)) =
-                        (lib.maven_relative_path(), lib.download_url())
-                    {
-                        let target_path = libraries_dir.join(&rel_path);
-                        if !target_path.exists() {
-                            if let Some(parent) = target_path.parent() {
-                                let _ = std::fs::create_dir_all(parent);
-                            }
-                            if let Ok(resp) = self.client.get(&dl_url).send().await {
-                                if resp.status().is_success() {
-                                    if let Ok(bytes) = resp.bytes().await {
-                                        let _ = std::fs::write(&target_path, bytes);
-                                    }
-                                }
-                            }
-                        }
-                        if target_path.exists() {
-                            info.extra_libraries.push(target_path);
-                        }
-                    }
-                }
-            }
-            "quilt" => {
-                let profile = self.get_quilt_profile(mc_version, loader_version).await?;
-                info.main_class = Some(profile.main_class.clone());
-
-                if let Some(ref args) = profile.arguments {
-                    if let Some(ref jvm) = args.jvm {
-                        info.extra_jvm_args.extend(jvm.clone());
-                    }
-                    if let Some(ref game) = args.game {
-                        info.extra_game_args.extend(game.clone());
-                    }
-                }
-
-                // Download Quilt libraries into shared libraries dir
+                // Collect libraries & download missing ones concurrently
+                let mut ordered_paths = Vec::new();
+                let mut missing = Vec::new();
                 for lib in &profile.libraries {
                     if let Some(rel_path) = lib.maven_relative_path() {
                         let dl_url = lib.download_url().unwrap_or_else(|| {
-                            format!("https://maven.quiltmc.org/repository/release/{}", rel_path)
+                            if is_quilt {
+                                format!("https://maven.quiltmc.org/repository/release/{}", rel_path)
+                            } else {
+                                format!("https://maven.fabricmc.net/{}", rel_path)
+                            }
                         });
                         let target_path = libraries_dir.join(&rel_path);
                         if !target_path.exists() {
+                            missing.push((dl_url, target_path.clone()));
+                        }
+                        ordered_paths.push(target_path);
+                    }
+                }
+
+                if !missing.is_empty() {
+                    let mut join_set = tokio::task::JoinSet::new();
+                    for (dl_url, target_path) in missing {
+                        let client = self.client.clone();
+                        join_set.spawn(async move {
                             if let Some(parent) = target_path.parent() {
                                 let _ = std::fs::create_dir_all(parent);
                             }
-                            if let Ok(resp) = self.client.get(&dl_url).send().await {
+                            if let Ok(resp) = client.get(&dl_url).send().await {
                                 if resp.status().is_success() {
                                     if let Ok(bytes) = resp.bytes().await {
                                         let _ = std::fs::write(&target_path, bytes);
                                     }
                                 }
                             }
-                        }
-                        if target_path.exists() {
-                            info.extra_libraries.push(target_path);
-                        }
+                        });
+                    }
+                    while join_set.join_next().await.is_some() {}
+                }
+
+                for p in ordered_paths {
+                    if p.exists() {
+                        info.extra_libraries.push(p);
                     }
                 }
             }

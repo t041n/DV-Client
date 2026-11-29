@@ -4,9 +4,15 @@
 //! and provides native file dialog selection for custom runtimes using `rfd`.
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
 use tracing::info;
+
+static JAVA_INSPECT_CACHE: OnceLock<Mutex<HashMap<PathBuf, (Option<SystemTime>, JavaInstallation)>>> =
+    OnceLock::new();
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JavaInstallation {
@@ -21,14 +27,26 @@ pub struct JavaInstallation {
 pub struct JavaDetector;
 
 impl JavaDetector {
-    /// Inspect an individual java executable and parse its version metadata.
+    /// Inspect an individual java executable and parse its version metadata (cached by path + mtime).
     pub fn inspect_executable<P: AsRef<Path>>(path: P) -> Option<JavaInstallation> {
         let path = path.as_ref();
         if !path.exists() {
             return None;
         }
 
-        let mut cmd = Command::new(path);
+        let clean_path = dunce::simplified(path).to_path_buf();
+        let mtime = std::fs::metadata(&clean_path).ok().and_then(|m| m.modified().ok());
+
+        let cache = JAVA_INSPECT_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Ok(guard) = cache.lock() {
+            if let Some((cached_mtime, cached_info)) = guard.get(&clean_path) {
+                if *cached_mtime == mtime {
+                    return Some(cached_info.clone());
+                }
+            }
+        }
+
+        let mut cmd = Command::new(&clean_path);
         cmd.arg("-version");
         #[cfg(target_os = "windows")]
         {
@@ -41,8 +59,11 @@ impl JavaDetector {
         let stdout = String::from_utf8_lossy(&output.stdout);
         let full_output = format!("{}\n{}", stderr, stdout);
 
-        let clean_path = dunce::simplified(path).to_path_buf();
-        Self::parse_version_output(clean_path, &full_output)
+        let info = Self::parse_version_output(clean_path.clone(), &full_output)?;
+        if let Ok(mut guard) = cache.lock() {
+            guard.insert(clean_path, (mtime, info.clone()));
+        }
+        Some(info)
     }
 
     /// Parses the raw string output of `java -version`.
@@ -179,6 +200,47 @@ impl JavaDetector {
         }
 
         // Sort descending by major version (21, 17, 8)
+        runtimes.sort_by_key(|a| std::cmp::Reverse(a.major_version));
+        runtimes
+    }
+
+    /// Fast-path: Scan only the provided directories (e.g., launcher's managed runtimes folder)
+    /// without walking Program Files or system PATH.
+    pub fn scan_extra_roots_only(extra_roots: &[PathBuf]) -> Vec<JavaInstallation> {
+        let mut candidate_paths = Vec::new();
+        let exe_name = if cfg!(target_os = "windows") {
+            "java.exe"
+        } else {
+            "java"
+        };
+
+        for root in extra_roots {
+            if !root.exists() {
+                continue;
+            }
+            if let Ok(entries) = std::fs::read_dir(root) {
+                for entry in entries.flatten() {
+                    let sub = entry.path();
+                    if sub.is_dir() {
+                        for rel in [
+                            sub.join("bin").join(exe_name),
+                            sub.join("Contents/Home/bin").join(exe_name),
+                        ] {
+                            let simplified = dunce::simplified(&rel).to_path_buf();
+                            if simplified.exists() && !candidate_paths.contains(&simplified) {
+                                candidate_paths.push(simplified);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        use rayon::prelude::*;
+        let mut runtimes: Vec<JavaInstallation> = candidate_paths
+            .into_par_iter()
+            .filter_map(|path| Self::inspect_executable(&path))
+            .collect();
         runtimes.sort_by_key(|a| std::cmp::Reverse(a.major_version));
         runtimes
     }

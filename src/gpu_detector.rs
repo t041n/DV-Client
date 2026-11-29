@@ -4,8 +4,13 @@
 //! the required process environment variables for hardware offloading.
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::process::Command;
+use std::sync::{Mutex, OnceLock};
 use tracing::info;
+
+static GPU_LIST_CACHE: OnceLock<Vec<GpuDevice>> = OnceLock::new();
+static GPU_PREF_CONFIGURED: OnceLock<Mutex<HashSet<(String, String)>>> = OnceLock::new();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GpuKind {
@@ -26,8 +31,14 @@ pub struct GpuDevice {
 pub struct GpuDetector;
 
 impl GpuDetector {
-    /// Detect all available system GPUs and return list with an "Auto" option at the front.
+    /// Detect all available system GPUs and return list with an "Auto" option at the front (cached per session).
     pub fn detect_gpus() -> Vec<GpuDevice> {
+        GPU_LIST_CACHE
+            .get_or_init(|| Self::detect_gpus_uncached())
+            .clone()
+    }
+
+    fn detect_gpus_uncached() -> Vec<GpuDevice> {
         let mut devices = Vec::new();
 
         // 1. Always offer Automatic / OS Default
@@ -369,6 +380,16 @@ impl GpuDetector {
         {
             use std::os::windows::process::CommandExt;
             let path = java_exe.as_ref();
+            let cache_key = (
+                dunce::simplified(path).to_string_lossy().to_string(),
+                gpu_id.to_string(),
+            );
+            let configured = GPU_PREF_CONFIGURED.get_or_init(|| Mutex::new(HashSet::new()));
+            if let Ok(guard) = configured.lock() {
+                if guard.contains(&cache_key) {
+                    return;
+                }
+            }
             let parent = path.parent();
 
             // Collect both java.exe and javaw.exe so Windows DirectX scheduler covers both
@@ -423,6 +444,10 @@ impl GpuDetector {
                     "Registered Windows DirectX GPU preference: {} -> {}",
                     p_str, pref_val
                 );
+            }
+
+            if let Ok(mut guard) = configured.lock() {
+                guard.insert(cache_key);
             }
         }
         #[cfg(not(target_os = "windows"))]

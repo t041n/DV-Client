@@ -69,11 +69,10 @@ pub async fn launch_game(
 
     let req_ver = JavaDetector::required_java_major_version(&inst.minecraft_version);
     let runtimes_dir = config_clone.runtimes_dir();
-    let detected_javas = JavaDetector::scan_system_with_extra(&[runtimes_dir.clone()]);
     let custom_path = inst
         .custom_java_path
-        .as_ref()
-        .or(config_clone.default_java_path.as_ref());
+        .clone()
+        .or_else(|| config_clone.default_java_path.clone());
 
     let req_name = match req_ver {
         8 => "Java 8",
@@ -81,15 +80,38 @@ pub async fn launch_game(
         _ => "Java 21",
     };
 
-    let java_path = if let Some(p) = custom_path.filter(|p| {
-        p.exists()
-            && JavaDetector::inspect_executable(p)
-                .map(|i| i.major_version >= req_ver)
-                .unwrap_or(false)
-    }) {
-        p.clone()
-    } else if let Some(j) = JavaDetector::find_best_java(&detected_javas, &inst.minecraft_version) {
-        j.path.clone()
+    // Fast-path Java resolution: check custom path -> managed runtimes_dir -> full system scan
+    let mc_ver_for_java = inst.minecraft_version.clone();
+    let runtimes_dir_for_java = runtimes_dir.clone();
+    let fast_java_res = tokio::task::spawn_blocking(move || {
+        if let Some(ref p) = custom_path {
+            if p.exists() {
+                if let Some(info) = JavaDetector::inspect_executable(p) {
+                    if info.major_version >= req_ver {
+                        return Some(p.clone());
+                    }
+                }
+            }
+        }
+
+        // Check launcher-managed runtimes directory first (avoids full system scan)
+        let managed = JavaDetector::scan_extra_roots_only(&[runtimes_dir_for_java.clone()]);
+        if let Some(j) = JavaDetector::find_best_java(&managed, &mc_ver_for_java) {
+            return Some(j.path.clone());
+        }
+
+        // Fallback: full system scan
+        let system_javas = JavaDetector::scan_system_with_extra(&[runtimes_dir_for_java]);
+        JavaDetector::find_best_java(&system_javas, &mc_ver_for_java).map(|j| j.path.clone())
+    })
+    .await
+    .map_err(|e| {
+        state.is_launching.store(false, Ordering::SeqCst);
+        format!("Java detection task failed: {}", e)
+    })?;
+
+    let java_path = if let Some(p) = fast_java_res {
+        p
     } else {
         // Automatic Seamless Java Installation: If missing, auto-download & configure runtime
         let handle = app_handle.clone();
@@ -128,8 +150,12 @@ pub async fn launch_game(
         installed
     };
 
-    // Final verification of Java executable
-    if let Some(inspected) = JavaDetector::inspect_executable(&java_path) {
+    // Final verification of Java executable (hits in-memory cache immediately)
+    let java_check_path = java_path.clone();
+    if let Ok(Some(inspected)) =
+        tokio::task::spawn_blocking(move || JavaDetector::inspect_executable(&java_check_path))
+            .await
+    {
         if inspected.major_version < req_ver {
             state.is_launching.store(false, Ordering::SeqCst);
             return Err(format!(
@@ -146,93 +172,8 @@ pub async fn launch_game(
     let game_dir = inst.game_dir(config_clone.instances_dir());
     let _ = std::fs::create_dir_all(&game_dir);
 
-    if inst.mod_loader.to_lowercase().contains("fabric") {
-        let _ = app_handle.emit("launch-status", "Verifying DV Client Fabric plugin & Fabric API...");
-        dv_launcher::instances::ensure_fabric_defaults(&inst_dir, &game_dir, &inst.minecraft_version).await;
-    }
-
-    // Sync instance mods and in-game universal player skin/cape pack (with GUID and version compatibility)
-    sync_instance_mods(&inst_dir, &game_dir);
-    let _ = dv_launcher::skins::ensure_in_game_skin_pack(
-        &game_dir,
-        &account.username,
-        Some(&account.id),
-        Some(&inst.minecraft_version),
-    );
-
     let handle_for_prog = app_handle.clone();
-    let _ = handle_for_prog.emit("launch-status", "Verifying and downloading game assets...");
-
-    let pipeline = InstallationPipeline::new(&config_clone);
-    let pkg_res = pipeline
-        .install_version(
-            &inst.minecraft_version,
-            &inst_dir,
-            &config_clone,
-            Some(move |prog: DownloadProgress| {
-                let _ = handle_for_prog.emit(
-                    "download-progress",
-                    serde_json::json!({
-                        "current": prog.completed_items,
-                        "total": prog.total_items,
-                        "percent": prog.percent,
-                        "status": prog.current_item,
-                        "bytes_downloaded": prog.bytes_downloaded,
-                        "total_bytes": prog.total_bytes,
-                    }),
-                );
-            }),
-            Some(|status: &str| {
-                info!("[Tauri Pipeline] {}", status);
-            }),
-        )
-        .await;
-
-    let version_pkg = match pkg_res {
-        Ok(pkg) => pkg,
-        Err(e) => {
-            state.is_launching.store(false, Ordering::SeqCst);
-            let _ = app_handle.emit("launch-status", format!("Installation error: {}", e));
-            return Err(format!("Download failed: {}", e));
-        }
-    };
-
-    let _ = app_handle.emit("launch-status", "Resolving mod loader libraries...");
-
-    let loader_client = ModLoaderClient::new();
-    let loader_info = loader_client
-        .resolve_and_download_loader(
-            &inst.mod_loader,
-            &inst.minecraft_version,
-            inst.loader_version.as_deref(),
-            &config_clone.shared_libraries_dir(),
-        )
-        .await
-        .unwrap_or_else(|_| ModLoaderLaunchInfo::default());
-
-    let mut combined_jvm_args = inst.custom_jvm_args.clone();
-    if !config_clone.custom_jvm_args.trim().is_empty() {
-        for arg in config_clone.custom_jvm_args.split_whitespace() {
-            combined_jvm_args.push(arg.to_string());
-        }
-    }
-    combined_jvm_args.extend(loader_info.extra_jvm_args);
-
-    let client_jar = config_clone
-        .shared_versions_dir()
-        .join(&inst.minecraft_version)
-        .join(format!("{}.jar", inst.minecraft_version));
-
-    let access_token = {
-        let mut a = state.auth_client.lock().await;
-        match a.get_or_refresh_token(&account.id).await {
-            Ok(tok) => tok,
-            Err(_) => account
-                .access_token
-                .clone()
-                .unwrap_or_else(|| "0".to_string()),
-        }
-    };
+    let _ = handle_for_prog.emit("launch-status", "Preparing game files, mods, and assets...");
 
     // On Windows, prefer javaw.exe (GUI subsystem) over java.exe (Console subsystem)
     let java_executable = if cfg!(target_os = "windows") {
@@ -249,6 +190,120 @@ pub async fn launch_game(
     } else {
         java_path
     };
+
+    let gpu_id = config_clone
+        .selected_gpu
+        .clone()
+        .unwrap_or_else(|| "auto".to_string());
+
+    // Run independent launch tasks concurrently:
+    // 1. Mod defaults + mod sync + in-game skin pack
+    // 2. Game version asset verification/download & native extraction
+    // 3. Mod loader resolution & library downloads
+    // 4. Auth token validation/refresh
+    // 5. Windows DirectX GPU preference registration
+    let mods_fut = {
+        let inst_dir_c = inst_dir.clone();
+        let game_dir_c = game_dir.clone();
+        let mc_ver = inst.minecraft_version.clone();
+        let is_fabric = inst.mod_loader.to_lowercase().contains("fabric");
+        let uname = account.username.clone();
+        let uid = account.id.clone();
+        async move {
+            if is_fabric {
+                dv_launcher::instances::ensure_fabric_defaults(&inst_dir_c, &game_dir_c, &mc_ver)
+                    .await;
+            }
+            let _ = tokio::task::spawn_blocking(move || {
+                sync_instance_mods(&inst_dir_c, &game_dir_c);
+                let _ = dv_launcher::skins::ensure_in_game_skin_pack(
+                    &game_dir_c,
+                    &uname,
+                    Some(&uid),
+                    Some(&mc_ver),
+                );
+            })
+            .await;
+        }
+    };
+
+    let pipeline = InstallationPipeline::new(&config_clone);
+    let pipeline_fut = pipeline.install_version(
+        &inst.minecraft_version,
+        &inst_dir,
+        &config_clone,
+        Some(move |prog: DownloadProgress| {
+            let _ = handle_for_prog.emit(
+                "download-progress",
+                serde_json::json!({
+                    "current": prog.completed_items,
+                    "total": prog.total_items,
+                    "percent": prog.percent,
+                    "status": prog.current_item,
+                    "bytes_downloaded": prog.bytes_downloaded,
+                    "total_bytes": prog.total_bytes,
+                }),
+            );
+        }),
+        Some(|status: &str| {
+            info!("[Tauri Pipeline] {}", status);
+        }),
+    );
+
+    let loader_client = ModLoaderClient::new();
+    let shared_libs = config_clone.shared_libraries_dir();
+    let loader_fut = loader_client.resolve_and_download_loader(
+        &inst.mod_loader,
+        &inst.minecraft_version,
+        inst.loader_version.as_deref(),
+        &shared_libs,
+    );
+
+    let auth_fut = async {
+        let mut a = state.auth_client.lock().await;
+        match a.get_or_refresh_token(&account.id).await {
+            Ok(tok) => tok,
+            Err(_) => account
+                .access_token
+                .clone()
+                .unwrap_or_else(|| "0".to_string()),
+        }
+    };
+
+    let gpu_fut = {
+        let java_exe_c = java_executable.clone();
+        let gpu_id_c = gpu_id.clone();
+        tokio::task::spawn_blocking(move || {
+            GpuDetector::configure_windows_gpu_preference(&java_exe_c, &gpu_id_c);
+        })
+    };
+
+    let (_, pkg_res, loader_res, access_token, _) =
+        tokio::join!(mods_fut, pipeline_fut, loader_fut, auth_fut, gpu_fut);
+
+    let version_pkg = match pkg_res {
+        Ok(pkg) => pkg,
+        Err(e) => {
+            state.is_launching.store(false, Ordering::SeqCst);
+            let _ = app_handle.emit("launch-status", format!("Installation error: {}", e));
+            return Err(format!("Download failed: {}", e));
+        }
+    };
+
+    let loader_info = loader_res.unwrap_or_else(|_| ModLoaderLaunchInfo::default());
+
+    let mut combined_jvm_args = inst.custom_jvm_args.clone();
+    if !config_clone.custom_jvm_args.trim().is_empty() {
+        for arg in config_clone.custom_jvm_args.split_whitespace() {
+            combined_jvm_args.push(arg.to_string());
+        }
+    }
+    combined_jvm_args.extend(loader_info.extra_jvm_args);
+
+    let client_jar = config_clone
+        .shared_versions_dir()
+        .join(&inst.minecraft_version)
+        .join(format!("{}.jar", inst.minecraft_version));
 
     let launch_ctx = LaunchContext {
         version_package: version_pkg,
@@ -319,10 +374,6 @@ pub async fn launch_game(
     };
 
     let command_args = LaunchArgumentBuilder::build_command_args(&launch_ctx);
-    let gpu_id = config_clone
-        .selected_gpu
-        .unwrap_or_else(|| "auto".to_string());
-    GpuDetector::configure_windows_gpu_preference(&launch_ctx.java_executable, &gpu_id);
     let gpu_env = GpuDetector::get_env_vars_for_gpu(&gpu_id);
 
     let _ = app_handle.emit("launch-status", "Launching Minecraft JVM...");
