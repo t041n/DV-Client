@@ -25,7 +25,7 @@ python3 scripts/create_portable_zip.py
 
 echo "=== Step 6: Committing and Pushing to Git ==="
 git add -A
-git commit -m "feat(profiles,auth): instant profile create/delete and 1-click Microsoft browser login" || true
+git commit -m "fix(downloads): add HTTP/1.1 fallback client and per-read timeouts to prevent response body decode errors" || true
 git push origin main || true
 
 echo "=== Build Complete! ==="

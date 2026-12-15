@@ -73,22 +73,38 @@ pub struct AsyncDownloader {
     pub timeout: Duration,
     pub max_retries: u32,
     client: Client,
+    http1_fallback_client: Client,
     cancelled: Arc<AtomicBool>,
 }
 
 impl AsyncDownloader {
     pub fn new(concurrency: usize, timeout_secs: u64, max_retries: u32) -> Self {
+        let read_secs = timeout_secs.max(30);
         let client = Client::builder()
             .user_agent(branding::USER_AGENT)
-            .timeout(Duration::from_secs(timeout_secs))
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(read_secs))
+            .pool_idle_timeout(Duration::from_secs(15))
+            .tcp_keepalive(Duration::from_secs(15))
             .build()
             .expect("Failed to initialize reqwest client for AsyncDownloader");
+
+        let http1_fallback_client = Client::builder()
+            .user_agent(branding::USER_AGENT)
+            .http1_only()
+            .pool_max_idle_per_host(0)
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(read_secs.max(45)))
+            .tcp_keepalive(Duration::from_secs(15))
+            .build()
+            .expect("Failed to initialize HTTP/1.1 fallback client for AsyncDownloader");
 
         Self {
             concurrency,
             timeout: Duration::from_secs(timeout_secs),
-            max_retries,
+            max_retries: max_retries.max(4),
             client,
+            http1_fallback_client,
             cancelled: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -153,7 +169,15 @@ impl AsyncDownloader {
                 return Err(DownloadError::Cancelled);
             }
 
-            match self.execute_stream_download(task, &tmp_dest).await {
+            // Use primary client on first attempt; fall back to fresh HTTP/1.1 connections on retry
+            // to bypass HTTP/2 RST_STREAM / CDN body-decoding errors.
+            let active_client = if attempt == 1 {
+                &self.client
+            } else {
+                &self.http1_fallback_client
+            };
+
+            match self.execute_stream_download(active_client, task, &tmp_dest).await {
                 Ok(()) => {
                     // Verification success -> Atomic swap
                     if task.destination.exists() {
@@ -190,11 +214,11 @@ impl AsyncDownloader {
 
     async fn execute_stream_download(
         &self,
+        client: &Client,
         task: &DownloadTask,
         tmp_dest: &Path,
     ) -> Result<(), DownloadError> {
-        let resp = self
-            .client
+        let resp = client
             .get(&task.url)
             .send()
             .await?
