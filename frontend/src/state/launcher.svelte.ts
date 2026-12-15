@@ -54,6 +54,8 @@ export class LauncherState {
   showAccountModal = $state(false);
   msLoginUrl = $state("");
   isMsLoggingIn = $state(false);
+  isMsBrowserLoggingIn = $state(false);
+  msLoginStatus = $state("");
 
   // Modals
   showCreateInstanceModal = $state(false);
@@ -285,6 +287,27 @@ export class LauncherState {
         this.javaInstallStatus = event.payload.status;
         this.javaInstallPercent = event.payload.percent;
       });
+
+      await listen<string>("ms-login-status", (event) => {
+        this.msLoginStatus = event.payload;
+      });
+
+      await listen<AccountItem>("ms-login-success", async (event) => {
+        this.isMsBrowserLoggingIn = false;
+        this.isMsLoggingIn = false;
+        this.msLoginStatus = "";
+        this.msLoginUrl = "";
+        await this.refreshAccounts();
+        await this.loadPlayerSkin();
+        this.showAccountModal = false;
+        this.showToast(`Welcome, ${event.payload?.username || "Player"}! Microsoft account connected.`);
+      });
+
+      await listen<string>("ms-login-error", (event) => {
+        this.isMsBrowserLoggingIn = false;
+        this.msLoginStatus = "";
+        this.showToast("Microsoft login failed: " + event.payload);
+      });
     } catch (e) {
       console.warn("Event listeners registration error:", e);
     }
@@ -354,17 +377,18 @@ export class LauncherState {
 
   async createInstance(name: string, mcVersion: string, loader: string) {
     try {
-      await invoke("create_instance", {
+      const created = await invoke<InstanceItem>("create_instance", {
         name,
         mcVersion,
         loader
       });
-      await this.refreshInstances();
-      this.catalogMods = [];
-      await this.loadInstalledMods();
-      this.fetchModsForSelectedProfile();
-      this.showToast(`Profile "${name}" created!`);
       this.showCreateInstanceModal = false;
+      this.instances = [created, ...this.instances.map(i => ({ ...i, is_active: false }))];
+      this.activeInstance = created;
+      this.catalogMods = [];
+      this.showToast(`Profile "${name}" created!`);
+      this.loadInstalledMods();
+      this.fetchModsForSelectedProfile();
     } catch (e) {
       this.showToast("Failed to create profile: " + e);
     }
@@ -374,9 +398,10 @@ export class LauncherState {
     if (!confirm("Are you sure you want to delete this profile? All worlds and data will be permanently removed.")) return;
     try {
       await invoke("delete_instance", { id });
+      this.instances = this.instances.filter(i => i.id !== id);
       if (this.activeInstance?.id === id) this.activeInstance = null;
-      await this.refreshInstances();
       this.showToast("Profile deleted.");
+      this.refreshInstances();
     } catch (e) {
       this.showToast("Delete failed: " + e);
     }
@@ -432,11 +457,23 @@ export class LauncherState {
     }
   }
 
+  async loginMicrosoftBrowser() {
+    this.isMsBrowserLoggingIn = true;
+    this.msLoginStatus = "Waiting for Microsoft sign-in in browser window...";
+    try {
+      await invoke("login_microsoft_browser");
+    } catch (e) {
+      this.showToast("Failed to open Microsoft browser login: " + e);
+      this.isMsBrowserLoggingIn = false;
+      this.msLoginStatus = "";
+    }
+  }
+
   async startMicrosoftLogin() {
     this.isMsLoggingIn = true;
     try {
       this.msLoginUrl = await invoke("start_microsoft_login");
-      this.showToast("Browser opened! Authenticate with Microsoft & paste the code.");
+      this.showToast("Browser opened! Authenticate with Microsoft & paste the code or URL.");
     } catch (e) {
       this.showToast("Failed to open login: " + e);
       this.isMsLoggingIn = false;

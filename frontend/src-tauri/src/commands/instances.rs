@@ -135,31 +135,39 @@ pub async fn create_instance(
     loader: String,
     state: State<'_, AppState>,
 ) -> Result<InstanceDto, String> {
-    let mut mgr = state.instance_mgr.lock().await;
-    let mut inst = mgr
-        .create_instance(&name, &mc_version, &loader, None)
-        .map_err(|e| e.to_string())?;
+    let (inst, inst_dir, game_dir) = {
+        let mut mgr = state.instance_mgr.lock().await;
+        let mut inst = mgr
+            .create_instance(&name, &mc_version, &loader, None)
+            .map_err(|e| e.to_string())?;
 
-    // Auto set as active instance and apply default_max_memory_mb
-    let mut cm = state.config_mgr.lock().await;
-    cm.config.active_instance_id = Some(inst.id.clone());
-    if cm.config.default_max_memory_mb > 0 {
-        inst.max_memory_mb = cm.config.default_max_memory_mb;
-        let _ = mgr.save_instance(&inst);
-    }
-    let _ = cm.save();
+        // Auto set as active instance and apply default_max_memory_mb
+        let mut cm = state.config_mgr.lock().await;
+        cm.config.active_instance_id = Some(inst.id.clone());
+        if cm.config.default_max_memory_mb > 0 && inst.max_memory_mb != cm.config.default_max_memory_mb {
+            inst.max_memory_mb = cm.config.default_max_memory_mb;
+            let _ = mgr.save_instance(&inst);
+        }
+        let _ = cm.save();
 
-    if loader.to_lowercase().contains("fabric") {
         let inst_dir = inst.instance_dir(&mgr.instances_dir);
         let game_dir = inst.game_dir(&mgr.instances_dir);
-        dv_launcher::instances::ensure_fabric_defaults(&inst_dir, &game_dir, &mc_version).await;
+        (inst, inst_dir, game_dir)
+    };
+
+    // Provision Fabric default plugin & Fabric API asynchronously so profile creation returns instantaneously
+    if loader.to_lowercase().contains("fabric") {
+        let mc_ver_clone = mc_version.clone();
+        tokio::spawn(async move {
+            dv_launcher::instances::ensure_fabric_defaults(&inst_dir, &game_dir, &mc_ver_clone).await;
+        });
     }
 
     Ok(InstanceDto {
-        id: inst.id.clone(),
-        name: inst.name.clone(),
-        mc_version: inst.minecraft_version.clone(),
-        mod_loader: inst.mod_loader.clone(),
+        id: inst.id,
+        name: inst.name,
+        mc_version: inst.minecraft_version,
+        mod_loader: inst.mod_loader,
         last_played: inst.last_played,
         min_memory_mb: inst.min_memory_mb,
         max_memory_mb: inst.max_memory_mb,
@@ -176,13 +184,24 @@ pub async fn delete_instance(id: String, state: State<'_, AppState>) -> Result<(
         }
     }
 
-    let mut mgr = state.instance_mgr.lock().await;
-    mgr.delete_instance(&id).map_err(|e| e.to_string())?;
+    let trash_dir = {
+        let mut mgr = state.instance_mgr.lock().await;
+        mgr.detach_instance_dir(&id).map_err(|e| e.to_string())?
+    };
 
-    let mut cm = state.config_mgr.lock().await;
-    if cm.config.active_instance_id.as_deref() == Some(&id) {
-        cm.config.active_instance_id = None;
-        let _ = cm.save();
+    {
+        let mut cm = state.config_mgr.lock().await;
+        if cm.config.active_instance_id.as_deref() == Some(&id) {
+            cm.config.active_instance_id = None;
+            let _ = cm.save();
+        }
+    }
+
+    // Delete directory tree off-thread so Windows NTFS file removal never blocks the UI
+    if let Some(dir) = trash_dir {
+        tokio::task::spawn_blocking(move || {
+            let _ = std::fs::remove_dir_all(&dir);
+        });
     }
     Ok(())
 }

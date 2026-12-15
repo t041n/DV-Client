@@ -1,5 +1,7 @@
 use crate::state::{AccountDto, AppState};
-use tauri::State;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 #[tauri::command]
 pub async fn get_accounts(state: State<'_, AppState>) -> Result<Vec<AccountDto>, String> {
@@ -100,4 +102,110 @@ pub async fn complete_microsoft_login(
         last_login: acc.last_login,
         is_active: true,
     })
+}
+
+/// Opens an interactive browser window for Microsoft OAuth login and automatically captures the redirect token.
+#[tauri::command]
+pub async fn login_microsoft_browser(
+    app_handle: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    if let Some(existing) = app_handle.get_webview_window("ms-auth") {
+        let _ = existing.close();
+    }
+
+    let url_str = {
+        let mut auth = state.auth_client.lock().await;
+        auth.generate_login_url()
+    };
+
+    let parsed_url: tauri::Url = url_str
+        .parse()
+        .map_err(|e| format!("Invalid Microsoft login URL: {}", e))?;
+
+    let app_for_nav = app_handle.clone();
+    let handled = Arc::new(AtomicBool::new(false));
+
+    WebviewWindowBuilder::new(&app_handle, "ms-auth", WebviewUrl::External(parsed_url))
+        .title("Sign in with Microsoft — Digital Vigital")
+        .inner_size(520.0, 680.0)
+        .center()
+        .resizable(true)
+        .on_navigation(move |nav_url| {
+            let nav_str = nav_url.as_str();
+            if nav_str.starts_with("https://login.live.com/oauth20_desktop.srf") {
+                let mut auth_code: Option<String> = None;
+                let mut auth_error: Option<String> = None;
+
+                for (k, v) in nav_url.query_pairs() {
+                    if k == "code" {
+                        auth_code = Some(v.into_owned());
+                    } else if k == "error_description" || (k == "error" && auth_error.is_none()) {
+                        auth_error = Some(v.into_owned());
+                    }
+                }
+
+                if let Some(code) = auth_code {
+                    if !handled.swap(true, Ordering::SeqCst) {
+                        let app_bg = app_for_nav.clone();
+                        tauri::async_runtime::spawn(async move {
+                            if let Some(win) = app_bg.get_webview_window("ms-auth") {
+                                let _ = win.close();
+                            }
+                            let _ = app_bg.emit(
+                                "ms-login-status",
+                                "Exchanging Microsoft & Xbox Live tokens...",
+                            );
+
+                            let state_ref = app_bg.state::<AppState>();
+                            let res = {
+                                let mut auth = state_ref.auth_client.lock().await;
+                                auth.complete_login_with_code(&code).await
+                            };
+
+                            match res {
+                                Ok(acc) => {
+                                    {
+                                        let mut cm = state_ref.config_mgr.lock().await;
+                                        cm.config.active_account_id = Some(acc.id.clone());
+                                        let _ = cm.save();
+                                    }
+                                    let dto = AccountDto {
+                                        id: acc.id,
+                                        username: acc.username,
+                                        account_type: acc.account_type,
+                                        avatar_url: acc.avatar_url,
+                                        last_login: acc.last_login,
+                                        is_active: true,
+                                    };
+                                    let _ = app_bg.emit("ms-login-success", dto);
+                                }
+                                Err(e) => {
+                                    let _ = app_bg.emit("ms-login-error", e.to_string());
+                                }
+                            }
+                        });
+                    }
+                    return false;
+                }
+
+                if let Some(err) = auth_error {
+                    if !handled.swap(true, Ordering::SeqCst) {
+                        let app_bg = app_for_nav.clone();
+                        tauri::async_runtime::spawn(async move {
+                            if let Some(win) = app_bg.get_webview_window("ms-auth") {
+                                let _ = win.close();
+                            }
+                            let _ = app_bg.emit("ms-login-error", err);
+                        });
+                    }
+                    return false;
+                }
+            }
+            true
+        })
+        .build()
+        .map_err(|e| format!("Failed to open Microsoft login window: {}", e))?;
+
+    Ok(())
 }

@@ -175,25 +175,50 @@
             Connect an official Minecraft account to play on verified online-mode servers.
           </p>
 
-          {#if !launcher.isMsLoggingIn}
-            <button
-              onclick={() => launcher.startMicrosoftLogin()}
-              class="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md active:scale-95"
-            >
-              <ExternalLink class="w-4 h-4" />
-              <span>Sign in with Microsoft</span>
-            </button>
+          {#if launcher.isMsBrowserLoggingIn}
+            <div class="p-3 rounded-xl bg-sky-500/10 border border-sky-500/25 flex items-center justify-between gap-3">
+              <div class="flex items-center gap-2.5 text-xs text-sky-200">
+                <div class="w-4 h-4 rounded-full border-2 border-sky-400 border-t-transparent animate-spin shrink-0"></div>
+                <span>{launcher.msLoginStatus || "Waiting for Microsoft sign-in in browser..."}</span>
+              </div>
+              <button
+                onclick={() => {
+                  launcher.isMsBrowserLoggingIn = false;
+                  launcher.msLoginStatus = "";
+                }}
+                class="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold text-white cursor-pointer shrink-0"
+              >
+                Cancel
+              </button>
+            </div>
+          {:else if !launcher.isMsLoggingIn}
+            <div class="space-y-2">
+              <button
+                onclick={() => launcher.loginMicrosoftBrowser()}
+                class="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md active:scale-95"
+              >
+                <ExternalLink class="w-4 h-4" />
+                <span>Sign in with Microsoft (Browser)</span>
+              </button>
+              <button
+                onclick={() => launcher.startMicrosoftLogin()}
+                class="w-full py-1.5 rounded-lg bg-white/4 hover:bg-white/8 text-neutral-300 hover:text-white text-[11px] font-medium transition-all cursor-pointer"
+              >
+                Open in External Browser & Paste Code / URL instead
+              </button>
+            </div>
           {:else}
             <div class="space-y-2">
               <p class="text-xs text-neutral-300">
-                Log into Microsoft in your browser, then copy the returned code
-                or URL and paste it below:
+                Log into Microsoft in your browser, then copy the returned URL
+                or code from the address bar and paste it below:
               </p>
               <div class="flex gap-2">
                 <input
                   type="text"
                   bind:value={msCode}
-                  placeholder="Paste Microsoft auth code here..."
+                  onkeydown={(e) => e.key === "Enter" && handleCompleteMs()}
+                  placeholder="Paste Microsoft redirect URL or code here..."
                   class="flex-1 px-3.5 py-2 rounded-xl bg-black/40 border border-white/10 text-xs font-mono text-white outline-none focus:border-sky-500"
                 />
                 <button
@@ -203,6 +228,15 @@
                   Verify
                 </button>
               </div>
+              <button
+                onclick={() => {
+                  launcher.isMsLoggingIn = false;
+                  msCode = "";
+                }}
+                class="text-[11px] text-neutral-400 hover:text-white cursor-pointer"
+              >
+                ← Back to Browser Login
+              </button>
             </div>
           {/if}
         </div>

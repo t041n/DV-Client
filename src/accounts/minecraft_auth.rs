@@ -129,11 +129,29 @@ impl MicrosoftAuthClient {
         url
     }
 
+    /// Extract raw OAuth authorization code if the user pasted a full redirect URL.
+    pub fn extract_auth_code(input: &str) -> String {
+        let trimmed = input.trim();
+        if let Ok(parsed) = url::Url::parse(trimmed) {
+            for (k, v) in parsed.query_pairs() {
+                if k == "code" {
+                    return v.into_owned();
+                }
+            }
+        }
+        if let Some(idx) = trimmed.find("code=") {
+            let after = &trimmed[idx + 5..];
+            return after.split('&').next().unwrap_or(after).to_string();
+        }
+        trimmed.to_string()
+    }
+
     /// Complete Microsoft authentication flow with received authorization code.
     pub async fn complete_login_with_code(
         &mut self,
         auth_code: &str,
     ) -> Result<MinecraftAccount, AuthError> {
+        let clean_code = Self::extract_auth_code(auth_code);
         let pkce = self
             .current_pkce
             .take()
@@ -143,7 +161,7 @@ impl MicrosoftAuthClient {
         let token_params = [
             ("client_id", self.client_id.as_str()),
             ("grant_type", "authorization_code"),
-            ("code", auth_code),
+            ("code", clean_code.as_str()),
             ("redirect_uri", REDIRECT_URI),
             ("code_verifier", pkce.verifier.as_str()),
         ];

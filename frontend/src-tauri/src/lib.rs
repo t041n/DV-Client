@@ -236,6 +236,7 @@ pub fn run() {
             add_offline_account,
             logout_account,
             start_microsoft_login,
+            login_microsoft_browser,
             complete_microsoft_login,
             detect_java,
             install_java,

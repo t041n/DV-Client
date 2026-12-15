@@ -25,7 +25,7 @@ python3 scripts/create_portable_zip.py
 
 echo "=== Step 6: Committing and Pushing to Git ==="
 git add -A
-git commit -m "fix(system): harden error detector with GLFW 65544, mixin conflicts, safe ZGC flags, and quote stripping" || true
+git commit -m "feat(profiles,auth): instant profile create/delete and 1-click Microsoft browser login" || true
 git push origin main || true
 
 echo "=== Build Complete! ==="

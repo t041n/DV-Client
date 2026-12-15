@@ -135,11 +135,32 @@ impl InstanceManager {
 
         if let Ok(entries) = fs::read_dir(&self.instances_dir) {
             use rayon::prelude::*;
-            let dirs: Vec<PathBuf> = entries
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| p.is_dir())
-                .collect();
+            let mut dirs: Vec<PathBuf> = Vec::new();
+            let mut stale_trash: Vec<PathBuf> = Vec::new();
+
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    let is_trash = path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .map(|n| n.starts_with(".deleting-"))
+                        .unwrap_or(false);
+                    if is_trash {
+                        stale_trash.push(path);
+                    } else {
+                        dirs.push(path);
+                    }
+                }
+            }
+
+            if !stale_trash.is_empty() {
+                std::thread::spawn(move || {
+                    for p in stale_trash {
+                        let _ = fs::remove_dir_all(p);
+                    }
+                });
+            }
 
             let loaded: Vec<InstanceConfig> = dirs
                 .into_par_iter()
@@ -200,6 +221,25 @@ impl InstanceManager {
         file.flush()?;
 
         Ok(())
+    }
+
+    /// Detach an instance immediately and atomically rename its directory for asynchronous background deletion.
+    /// Returns the renamed directory path if it exists on disk so the caller can remove it off-thread.
+    pub fn detach_instance_dir(&mut self, id: &str) -> Result<Option<PathBuf>, InstanceError> {
+        if let Some(inst) = self.instances.remove(id) {
+            let inst_dir = inst.instance_dir(&self.instances_dir);
+            info!("Detached instance '{}' ({}) for deletion", inst.name, id);
+            if inst_dir.exists() {
+                let trash_dir = self
+                    .instances_dir
+                    .join(format!(".deleting-{}-{}", id, current_timestamp()));
+                if fs::rename(&inst_dir, &trash_dir).is_ok() {
+                    return Ok(Some(trash_dir));
+                }
+                return Ok(Some(inst_dir));
+            }
+        }
+        Ok(None)
     }
 
     /// Delete an instance directory and remove it from manager.
