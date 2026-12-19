@@ -307,6 +307,8 @@ pub async fn download_and_install_update(
     }
 
     file.flush().await.map_err(|e| e.to_string())?;
+    // Close file handle explicitly before launching the installer on Windows
+    drop(file);
 
     let _ = app_handle.emit(
         "update-download-progress",
@@ -314,31 +316,34 @@ pub async fn download_and_install_update(
             downloaded_bytes: downloaded,
             total_bytes,
             percent: 100.0,
-            status: "Download complete! Opening installer...".to_string(),
+            status: "Download complete! Launching installer...".to_string(),
         },
     );
 
     #[cfg(target_os = "windows")]
     {
-        if fname.ends_with(".exe") {
-            let _ = std::process::Command::new(&dest_path).spawn();
-            // Allow 1 second for the installer process to detach before closing launcher
-            tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
-            std::process::exit(0);
-        } else if fname.ends_with(".msi") {
-            let _ = std::process::Command::new("msiexec.exe")
-                .args(["/i", &dest_path.to_string_lossy()])
-                .spawn();
-            tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+        if fname.ends_with(".exe") || fname.ends_with(".msi") {
+            // Use ShellExecuteW (via open::that) so Windows UAC elevation prompts properly
+            // for admin-manifested NSIS installers (Command::spawn fails with ERROR_ELEVATION_REQUIRED).
+            open::that(&dest_path).map_err(|e| {
+                format!(
+                    "Downloaded update to {}, but failed to launch installer: {}",
+                    dest_path.display(),
+                    e
+                )
+            })?;
+            tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+            app_handle.exit(0);
             std::process::exit(0);
         } else {
-            let _ = open::that(&dest_path);
+            open::that(&dest_path)
+                .map_err(|e| format!("Failed to open downloaded update: {}", e))?;
         }
     }
 
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = open::that(&dest_path);
+        open::that(&dest_path).map_err(|e| format!("Failed to open downloaded update: {}", e))?;
     }
 
     Ok(dest_path.to_string_lossy().to_string())

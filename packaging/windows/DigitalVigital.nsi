@@ -101,6 +101,18 @@ Section "MainSection" SEC01
     SetOutPath "$INSTDIR"
     SetOverwrite on
 
+    ; Ensure any running launcher instances are closed before replacing files
+    nsExec::Exec 'taskkill /F /IM "${PRODUCT_EXE}"'
+    nsExec::Exec 'taskkill /F /IM "DigitalVigitalLauncher.exe"'
+    Sleep 300
+
+    ; Remove previous installation files cleanly while preserving user data in %APPDATA%\DigitalVigital
+    IfFileExists "$INSTDIR\Uninstall.exe" 0 +5
+        DetailPrint "Removing previous version..."
+        ExecWait '"$INSTDIR\Uninstall.exe" /S _?=$INSTDIR'
+        Delete "$INSTDIR\Uninstall.exe"
+        Sleep 250
+
     ; Application binary, assets & documentation
     File "/oname=${PRODUCT_EXE}" "..\..\dv-launcher-app.exe"
     File "/oname=DigitalVigitalLauncher.exe" "..\..\dv-launcher-app.exe"
@@ -150,6 +162,7 @@ Section "Uninstall"
     Delete "$INSTDIR\WebView2Loader.dll"
     Delete "$INSTDIR\logo.png"
     Delete "$INSTDIR\logo.ico"
+    Delete "$INSTDIR\minecraft.png"
     Delete "$INSTDIR\assets\mods\dvclient-fabric-1.0.0.jar"
     RMDir "$INSTDIR\assets\mods"
     RMDir "$INSTDIR\assets"

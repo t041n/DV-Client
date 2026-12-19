@@ -5,13 +5,9 @@
 **Project Owner:** **_tor.in** ([@t041n](https://github.com/t041n))  
 **Target:** Windows x64 (Windows 10 / 11)  
 
----
-
 ## 🌟 What's New in v1.2.0
 
 Digital Vigital v1.2.0 focuses on **instantaneous profile management**, **1-click Microsoft browser authentication**, **bulletproof asset downloads**, and **dual-GPU launch stability**.
-
----
 
 ### ⚡ Instant Profile Creation & Deletion
 - **Non-Blocking Profile Creation**:
@@ -21,22 +17,16 @@ Digital Vigital v1.2.0 focuses on **instantaneous profile management**, **1-clic
   - Deleting a profile with thousands of `.minecraft` files no longer freezes Windows NTFS I/O.
   - Profiles are atomically detached via directory rename (`.deleting-*`) in <1 ms and purged off-thread in the background.
 
----
-
 ### 🔐 1-Click Microsoft Browser Login (Auto Token Capture)
 - **Interactive Browser Sign-In Window**:
   - Clicking **Sign in with Microsoft (Browser)** opens a dedicated login window that automatically intercepts the OAuth redirect (`oauth20_desktop.srf`) and captures your authorization token with zero manual copy-pasting.
 - **Smart Fallback Mode**:
   - Keeps an external browser option where pasting either a raw code or the full redirect URL automatically extracts the token.
 
----
-
 ### 🌐 Resilient Asset & Library Downloader
 - **Eliminated `error decoding response body` Failures**:
   - Replaced rigid total-transfer timeouts with per-read idle timeouts (`connect_timeout` + `read_timeout`) so larger downloads never abort mid-stream.
   - Added an automatic fresh-connection **HTTP/1.1 fallback client** on retries (`attempt >= 2`) to bypass HTTP/2 `RST_STREAM` and pooled connection drops from Mojang's CDN.
-
----
 
 ### 🖥️ Dual-GPU Stability & Hardened Crash Diagnostics
 - **Fixed GLFW Error 65544 on Hybrid Laptops (NVIDIA Optimus / Intel iGPU)**:
@@ -47,17 +37,6 @@ Digital Vigital v1.2.0 focuses on **instantaneous profile management**, **1-clic
 - **Expanded Error Detector**:
   - Added specialized diagnostics and fix guidance for **GLFW 65543 / 65544 / 65545** display errors and **Mixin / bytecode conflicts** (`NoSuchMethodError`, `IncompatibleClassChangeError`, `MixinApplyError`).
 
----
-
-## 📦 Downloads & Available Packages
-
-| Package | Type | Description |
-| :--- | :---: | :--- |
-| [**`DigitalVigital-Setup-1.2.0.exe`**](https://github.com/t041n/DV-Client/releases/download/v1.2.0/DigitalVigital-Setup-1.2.0.exe) | **Setup Installer** | Official NSIS installer with multi-drive selection (C:, D:, E:), Desktop & Start Menu shortcuts, uninstaller, and embedded Fabric plugin. |
-| [**`DigitalVigital-v1.2.0-windows-x64-portable.zip`**](https://github.com/t041n/DV-Client/releases/download/v1.2.0/DigitalVigital-v1.2.0-windows-x64-portable.zip) | **Portable ZIP** | Standalone package with `dv-launcher-app.exe`, `WebView2Loader.dll`, Fabric plugin, and assets. Extract and run without installation. |
-| [**`dv-launcher-app.exe`**](https://github.com/t041n/DV-Client/releases/download/v1.2.0/dv-launcher-app.exe) | **Standalone Binary** | Direct self-contained Windows executable with core engine and in-game plugin embedded. |
-
----
 
 ## 🚀 Installation & Upgrade Instructions
 
