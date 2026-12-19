@@ -1,39 +1,78 @@
-# Rust build artifacts
-/target
+# ==============================================================================
+# Digital Vigital (DV) Client - .gitignore
+# ==============================================================================
+
+# --- Rust & Cargo Build Artifacts ---
+**/target/
 **/*.rs.bk
-
-# Cargo temporary files
 Cargo.lock.dist
-
-# Local environment configuration
-.cargo/config.toml
+.cargo/
+!frontend/src-tauri/.cargo/
+!frontend/src-tauri/.cargo/config.toml
 .local_lib/
 .pkgconfig/
 
-# IDE & Editor files
-.vscode/
-.idea/
+# --- Frontend (Node / Bun / Vite / Svelte) ---
+**/node_modules/
+**/dist/
+**/dist-ssr/
+**/.svelte-kit/
+*.local
+
+# --- Compiled Binaries, Libraries, Archives & Installers ---
+*.exe
+*.dll
+!WebView2Loader.dll
+*.so
+*.dylib
+*.a
+*.lib
+*.pdb
+*.zip
+*.tar.gz
+*.AppImage
+*.deb
+*.rpm
+*.msi
+*.dmg
+
+# --- Local Testing, Logs & Runtime Data ---
+**/instances/
+**/logs/
+/.digitalvigital/
+**/runtimes/
+**/versions/
+**/libraries/
+**/saves/
+dv_presence.json
+dv_presence.tmp
+dv_startup.log
+startup.log
+*.log
+*.tmp
+*.pid
+dv-launcher-testing.exe
+
+# --- Generated Platform & Packaging Outputs ---
+frontend/src-tauri/gen/
+packaging/appimagetool
+static-websites/
+
+# --- Python & Tooling Caches ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# --- IDE, Editor & OS Files ---
+**/.vscode/
+**/.idea/
+.vs/
 *.swp
 *.swo
 *~
 *.bak
-.vs 
-
-# OS generated files
+*.suo
 .DS_Store
 Thumbs.db
 desktop.ini
-
-# App runtime data & caches (if run locally)
-/instances/
-/logs/
-/.digitalvigital/
-
-# Distribution packages & packaging tools
-/dist/
-packaging/appimagetool
-*.exe
-*.dll
-!WebView2Loader.dll
-static-websites/
-frontend/src-tauri/gen/android/
