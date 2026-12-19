@@ -10,17 +10,22 @@ pub async fn get_installed_mods(
     instance_id: String,
     state: State<'_, AppState>,
 ) -> Result<Vec<ModEntry>, String> {
-    let mgr = state.instance_mgr.lock().await;
-    let inst = mgr
-        .instances
-        .get(&instance_id)
-        .ok_or_else(|| "Instance not found".to_string())?;
+    let (inst_dir, game_dir, is_fabric, mc_version) = {
+        let mgr = state.instance_mgr.lock().await;
+        let inst = mgr
+            .instances
+            .get(&instance_id)
+            .ok_or_else(|| "Instance not found".to_string())?;
+        (
+            inst.instance_dir(&mgr.instances_dir),
+            inst.game_dir(&mgr.instances_dir),
+            inst.mod_loader.to_lowercase().contains("fabric"),
+            inst.minecraft_version.clone(),
+        )
+    };
 
-    let inst_dir = inst.instance_dir(&mgr.instances_dir);
-    let game_dir = inst.game_dir(&mgr.instances_dir);
-
-    if inst.mod_loader.to_lowercase().contains("fabric") {
-        dv_launcher::instances::ensure_fabric_defaults(&inst_dir, &game_dir, &inst.minecraft_version).await;
+    if is_fabric {
+        dv_launcher::instances::ensure_fabric_defaults(&inst_dir, &game_dir, &mc_version).await;
     }
 
     let mods_dir = game_dir.join("mods");
@@ -118,24 +123,27 @@ pub async fn install_modrinth_mod(
     content_type: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<String, String> {
-    let mgr = state.instance_mgr.lock().await;
-    let inst = mgr
-        .instances
-        .get(&instance_id)
-        .ok_or_else(|| "Instance not found".to_string())?;
-
     let c_type = content_type.as_deref().unwrap_or("mod");
-    let target_dir = match c_type {
-        "shader" => inst.game_dir(&mgr.instances_dir).join("shaderpacks"),
-        "resourcepack" => inst.game_dir(&mgr.instances_dir).join("resourcepacks"),
-        "datapack" => inst.game_dir(&mgr.instances_dir).join("datapacks"),
-        _ => inst.game_dir(&mgr.instances_dir).join("mods"),
-    };
-    let mc_ver = inst.minecraft_version.clone();
-    let loader = if c_type == "mod" {
-        inst.mod_loader.clone()
-    } else {
-        c_type.to_string()
+    let (target_dir, mc_ver, loader) = {
+        let mgr = state.instance_mgr.lock().await;
+        let inst = mgr
+            .instances
+            .get(&instance_id)
+            .ok_or_else(|| "Instance not found".to_string())?;
+
+        let target_dir = match c_type {
+            "shader" => inst.game_dir(&mgr.instances_dir).join("shaderpacks"),
+            "resourcepack" => inst.game_dir(&mgr.instances_dir).join("resourcepacks"),
+            "datapack" => inst.game_dir(&mgr.instances_dir).join("datapacks"),
+            _ => inst.game_dir(&mgr.instances_dir).join("mods"),
+        };
+        let mc_ver = inst.minecraft_version.clone();
+        let loader = if c_type == "mod" {
+            inst.mod_loader.clone()
+        } else {
+            c_type.to_string()
+        };
+        (target_dir, mc_ver, loader)
     };
 
     let client = ModrinthClient::new();
@@ -194,24 +202,27 @@ pub async fn install_curseforge_mod(
     content_type: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<String, String> {
-    let mgr = state.instance_mgr.lock().await;
-    let inst = mgr
-        .instances
-        .get(&instance_id)
-        .ok_or_else(|| "Instance not found".to_string())?;
-
     let c_type = content_type.as_deref().unwrap_or("mod");
-    let target_dir = match c_type {
-        "shader" => inst.game_dir(&mgr.instances_dir).join("shaderpacks"),
-        "resourcepack" => inst.game_dir(&mgr.instances_dir).join("resourcepacks"),
-        "datapack" => inst.game_dir(&mgr.instances_dir).join("datapacks"),
-        _ => inst.game_dir(&mgr.instances_dir).join("mods"),
-    };
-    let mc_ver = inst.minecraft_version.clone();
-    let loader = if c_type == "mod" {
-        inst.mod_loader.clone()
-    } else {
-        c_type.to_string()
+    let (target_dir, mc_ver, loader) = {
+        let mgr = state.instance_mgr.lock().await;
+        let inst = mgr
+            .instances
+            .get(&instance_id)
+            .ok_or_else(|| "Instance not found".to_string())?;
+
+        let target_dir = match c_type {
+            "shader" => inst.game_dir(&mgr.instances_dir).join("shaderpacks"),
+            "resourcepack" => inst.game_dir(&mgr.instances_dir).join("resourcepacks"),
+            "datapack" => inst.game_dir(&mgr.instances_dir).join("datapacks"),
+            _ => inst.game_dir(&mgr.instances_dir).join("mods"),
+        };
+        let mc_ver = inst.minecraft_version.clone();
+        let loader = if c_type == "mod" {
+            inst.mod_loader.clone()
+        } else {
+            c_type.to_string()
+        };
+        (target_dir, mc_ver, loader)
     };
 
     let client = CurseForgeClient::new();

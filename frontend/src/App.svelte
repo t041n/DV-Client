@@ -6,14 +6,16 @@
   import Sidebar from "./components/layout/Sidebar.svelte";
   import Header from "./components/layout/Header.svelte";
 
-  // Tab views
+  // Initial Play tab (loaded eagerly for instant startup)
   import PlayTab from "./components/tabs/PlayTab.svelte";
-  import ProfilesTab from "./components/tabs/ProfilesTab.svelte";
-  import ModStudioTab from "./components/tabs/ModStudioTab.svelte";
-  import SkinsTab from "./components/tabs/SkinsTab.svelte";
-  import SettingsTab from "./components/tabs/SettingsTab.svelte";
-  import ConsoleTab from "./components/tabs/ConsoleTab.svelte";
-  import AboutTab from "./components/tabs/AboutTab.svelte";
+
+  // Secondary tabs (code-split via dynamic import to reduce initial bundle size)
+  const loadProfilesTab = () => import("./components/tabs/ProfilesTab.svelte");
+  const loadModStudioTab = () => import("./components/tabs/ModStudioTab.svelte");
+  const loadSkinsTab = () => import("./components/tabs/SkinsTab.svelte");
+  const loadSettingsTab = () => import("./components/tabs/SettingsTab.svelte");
+  const loadConsoleTab = () => import("./components/tabs/ConsoleTab.svelte");
+  const loadAboutTab = () => import("./components/tabs/AboutTab.svelte");
 
   // Modals & Overlays
   import AccountModal from "./components/modals/AccountModal.svelte";
@@ -52,17 +54,29 @@
       {#if launcher.activeTab === "play"}
         <PlayTab />
       {:else if launcher.activeTab === "instances"}
-        <ProfilesTab />
+        {#await loadProfilesTab() then { default: ProfilesTab }}
+          <ProfilesTab />
+        {/await}
       {:else if launcher.activeTab === "mods"}
-        <ModStudioTab />
+        {#await loadModStudioTab() then { default: ModStudioTab }}
+          <ModStudioTab />
+        {/await}
       {:else if launcher.activeTab === "skins"}
-        <SkinsTab />
+        {#await loadSkinsTab() then { default: SkinsTab }}
+          <SkinsTab />
+        {/await}
       {:else if launcher.activeTab === "settings"}
-        <SettingsTab />
+        {#await loadSettingsTab() then { default: SettingsTab }}
+          <SettingsTab />
+        {/await}
       {:else if launcher.activeTab === "console"}
-        <ConsoleTab />
+        {#await loadConsoleTab() then { default: ConsoleTab }}
+          <ConsoleTab />
+        {/await}
       {:else if launcher.activeTab === "about"}
-        <AboutTab />
+        {#await loadAboutTab() then { default: AboutTab }}
+          <AboutTab />
+        {/await}
       {/if}
     </main>
   </div>

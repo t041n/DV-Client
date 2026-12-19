@@ -109,13 +109,15 @@ pub async fn update_instance_memory(
     max_memory_mb: u32,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let mut im = state.instance_mgr.lock().await;
-    if let Some(inst) = im.instances.get_mut(&id) {
-        inst.max_memory_mb = max_memory_mb;
-        let inst_clone = inst.clone();
-        im.save_instance(&inst_clone).map_err(|e| e.to_string())?;
-    } else {
-        return Err("Instance not found".to_string());
+    {
+        let mut im = state.instance_mgr.lock().await;
+        if let Some(inst) = im.instances.get_mut(&id) {
+            inst.max_memory_mb = max_memory_mb;
+            let inst_clone = inst.clone();
+            im.save_instance(&inst_clone).map_err(|e| e.to_string())?;
+        } else {
+            return Err("Instance not found".to_string());
+        }
     }
 
     // If this is the active instance, also update the global default

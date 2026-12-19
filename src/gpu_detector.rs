@@ -4,12 +4,16 @@
 //! the required process environment variables for hardware offloading.
 
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "windows")]
 use std::collections::HashSet;
 use std::process::Command;
-use std::sync::{Mutex, OnceLock};
+#[cfg(target_os = "windows")]
+use std::sync::Mutex;
+use std::sync::OnceLock;
 use tracing::info;
 
 static GPU_LIST_CACHE: OnceLock<Vec<GpuDevice>> = OnceLock::new();
+#[cfg(target_os = "windows")]
 static GPU_PREF_CONFIGURED: OnceLock<Mutex<HashSet<(String, String)>>> = OnceLock::new();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -131,14 +131,17 @@ pub async fn pick_game_directory() -> Result<Option<String>, String> {
 #[tauri::command]
 pub async fn reset_game_directory(state: State<'_, AppState>) -> Result<SettingsDto, String> {
     let default_dir = dv_launcher::config::get_default_app_data_dir();
-    {
+    let new_inst_dir = {
         let mut cm = state.config_mgr.lock().await;
         cm.config.data_dir = default_dir.clone();
         let new_inst_dir = cm.config.instances_dir();
         let _ = std::fs::create_dir_all(&default_dir);
         let _ = std::fs::create_dir_all(&new_inst_dir);
         cm.save().map_err(|e| e.to_string())?;
+        new_inst_dir
+    };
 
+    {
         let mut im = state.instance_mgr.lock().await;
         im.instances_dir = new_inst_dir;
         let _ = im.load_all();
@@ -163,13 +166,16 @@ pub async fn pick_instances_directory() -> Result<Option<String>, String> {
 
 #[tauri::command]
 pub async fn reset_instances_directory(state: State<'_, AppState>) -> Result<SettingsDto, String> {
-    {
+    let new_inst_dir = {
         let mut cm = state.config_mgr.lock().await;
         cm.config.custom_instances_dir = None;
         let new_inst_dir = cm.config.instances_dir();
         let _ = std::fs::create_dir_all(&new_inst_dir);
         cm.save().map_err(|e| e.to_string())?;
+        new_inst_dir
+    };
 
+    {
         let mut im = state.instance_mgr.lock().await;
         im.instances_dir = new_inst_dir;
         let _ = im.load_all();

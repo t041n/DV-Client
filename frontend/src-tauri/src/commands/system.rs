@@ -4,7 +4,6 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 use tokio::io::AsyncWriteExt;
-use tracing::info;
 
 pub const GITHUB_RELEASES_API: &str =
     "https://api.github.com/repos/t041n/DV-Client/releases/latest";
