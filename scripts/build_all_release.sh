@@ -25,7 +25,7 @@ python3 scripts/create_portable_zip.py
 
 echo "=== Step 6: Committing and Pushing to Git ==="
 git add -A
-git commit -m "fix(downloads): add HTTP/1.1 fallback client and per-read timeouts to prevent response body decode errors" || true
+git commit -m "release: v1.2.0 - instant profiles, 1-click MS browser login, resilient downloader, and release notes" || true
 git push origin main || true
 
 echo "=== Build Complete! ==="

@@ -4,7 +4,7 @@
 ; ==============================================================================
 
 #define MyAppName "Digital Vigital Launcher"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.2.0"
 #define MyAppPublisher "Digital Vigital"
 #define MyAppURL "https://mc.digitalvigital.fun"
 #define MyAppExeName "DigitalVigitalLauncher.exe"

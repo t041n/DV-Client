@@ -1,10 +1,10 @@
 {
-  "version": "1.1.0",
-  "name": "Digital Vigital Launcher v1.1.0",
-  "tag_name": "v1.1.0",
-  "published_at": "2026-11-29T16:45:00Z",
-  "notes": "### What's New in v1.1.0:\n- **Instant Game Launch Engine**: Fast-path bypass for verified instances eliminates asset verification wait times, cutting game startup latency.\n- **Full PC Screen Immersion**: Launcher window opens maximized by default; Minecraft launches in full PC screen resolution.\n- **High-Res 3D Minecraft RPC**: Discord Rich Presence showcases authentic 3D Minecraft artwork, custom corner DV badge, and direct download links to mc.digitalvigital.fun.\n- **Smart Multi-Mirror Java Installer**: 4-tier mirror redundancy (Adoptium, Microsoft OpenJDK, Azul Zulu, Amazon Corretto) with safe atomic extraction and instant local pre-checks.\n- **In-App Auto Updater**: 1-Click background updates directly inside the launcher without opening a browser or touching your Minecraft worlds, instances, accounts, or configs.\n- **DV Plugin In-Game Sync**: Real-time rich presence synchronization reflecting multiplayer servers and singleplayer worlds.",
+  "version": "1.2.0",
+  "name": "Digital Vigital Launcher v1.2.0",
+  "tag_name": "v1.2.0",
+  "published_at": "2026-12-19T09:58:00Z",
+  "notes": "### What's New in v1.2.0:\n- **Instant Profile Create & Delete**: Profile creation no longer blocks on Modrinth Fabric API downloads, and deletion uses atomic directory detachment with off-thread cleanup for <5ms UI responsiveness.\n- **1-Click Microsoft Browser Login**: Dedicated interactive sign-in window automatically captures your Microsoft OAuth redirect token with zero copy-pasting, plus smart URL/code fallback.\n- **Resilient Asset Downloader**: Per-read idle timeouts and automatic HTTP/1.1 fallback on retry eliminate `error decoding response body` failures on Mojang CDN transfers.\n- **Dual-GPU & Launch Stability**: Fixed GLFW error 65544 on hybrid Optimus laptops, removed incompatible ZGC flags on Java < 21, and added automatic quote stripping for custom JVM arguments.\n- **Expanded Crash Diagnostics**: Added actionable detection for GLFW 65543/65544/65545 video mode errors and Mixin/bytecode conflicts.",
   "html_url": "https://github.com/t041n/DV-Client/releases",
-  "download_url": "https://github.com/t041n/DV-Client/releases/download/v1.1.0/DigitalVigital-Setup-1.1.0.exe",
-  "portable_url": "https://github.com/t041n/DV-Client/releases/download/v1.1.0/DigitalVigital-v1.1.0-windows-x64-portable.zip"
+  "download_url": "https://github.com/t041n/DV-Client/releases/download/v1.2.0/DigitalVigital-Setup-1.2.0.exe",
+  "portable_url": "https://github.com/t041n/DV-Client/releases/download/v1.2.0/DigitalVigital-v1.2.0-windows-x64-portable.zip"
 }
