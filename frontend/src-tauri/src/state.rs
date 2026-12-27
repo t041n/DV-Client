@@ -59,7 +59,7 @@ pub struct JavaDto {
     pub is_recommended: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone, Debug)]
 pub struct GpuDto {
     pub id: String,
     pub name: String,

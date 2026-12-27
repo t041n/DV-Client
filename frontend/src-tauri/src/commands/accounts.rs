@@ -124,26 +124,36 @@ pub async fn login_microsoft_browser(
         .map_err(|e| format!("Invalid Microsoft login URL: {}", e))?;
 
     let app_for_nav = app_handle.clone();
+    let app_for_close = app_handle.clone();
     let handled = Arc::new(AtomicBool::new(false));
+    let handled_for_close = handled.clone();
 
-    WebviewWindowBuilder::new(&app_handle, "ms-auth", WebviewUrl::External(parsed_url))
+    let window = WebviewWindowBuilder::new(&app_handle, "ms-auth", WebviewUrl::External(parsed_url))
         .title("Sign in with Microsoft — Digital Vigital")
         .inner_size(520.0, 680.0)
         .center()
         .resizable(true)
         .on_navigation(move |nav_url| {
-            let nav_str = nav_url.as_str();
-            if nav_str.starts_with("https://login.live.com/oauth20_desktop.srf") {
+            let is_oauth_redirect = nav_url.scheme() == "https"
+                && nav_url.host_str() == Some("login.live.com")
+                && nav_url.path() == "/oauth20_desktop.srf";
+
+            if is_oauth_redirect {
                 let mut auth_code: Option<String> = None;
                 let mut auth_error: Option<String> = None;
+                let mut auth_error_desc: Option<String> = None;
 
                 for (k, v) in nav_url.query_pairs() {
-                    if k == "code" {
+                    if k == "code" && !v.is_empty() {
                         auth_code = Some(v.into_owned());
-                    } else if k == "error_description" || (k == "error" && auth_error.is_none()) {
+                    } else if k == "error_description" && !v.trim().is_empty() {
+                        auth_error_desc = Some(v.into_owned());
+                    } else if k == "error" && !v.trim().is_empty() {
                         auth_error = Some(v.into_owned());
                     }
                 }
+
+                let final_error = auth_error_desc.or(auth_error);
 
                 if let Some(code) = auth_code {
                     if !handled.swap(true, Ordering::SeqCst) {
@@ -189,7 +199,7 @@ pub async fn login_microsoft_browser(
                     return false;
                 }
 
-                if let Some(err) = auth_error {
+                if let Some(err) = final_error {
                     if !handled.swap(true, Ordering::SeqCst) {
                         let app_bg = app_for_nav.clone();
                         tauri::async_runtime::spawn(async move {
@@ -207,5 +217,21 @@ pub async fn login_microsoft_browser(
         .build()
         .map_err(|e| format!("Failed to open Microsoft login window: {}", e))?;
 
+    window.on_window_event(move |event| {
+        if let tauri::WindowEvent::Destroyed = event {
+            if !handled_for_close.swap(true, Ordering::SeqCst) {
+                let _ = app_for_close.emit("ms-login-cancelled", ());
+            }
+        }
+    });
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn cancel_microsoft_login(app_handle: AppHandle) -> Result<(), String> {
+    if let Some(win) = app_handle.get_webview_window("ms-auth") {
+        let _ = win.close();
+    }
     Ok(())
 }

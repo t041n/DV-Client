@@ -314,6 +314,11 @@ export class LauncherState {
         this.msLoginStatus = "";
         this.showToast("Microsoft login failed: " + event.payload);
       });
+
+      await listen("ms-login-cancelled", () => {
+        this.isMsBrowserLoggingIn = false;
+        this.msLoginStatus = "";
+      });
     } catch (e) {
       console.warn("Event listeners registration error:", e);
     }
@@ -472,6 +477,16 @@ export class LauncherState {
       this.showToast("Failed to open Microsoft browser login: " + e);
       this.isMsBrowserLoggingIn = false;
       this.msLoginStatus = "";
+    }
+  }
+
+  async cancelMicrosoftLogin() {
+    this.isMsBrowserLoggingIn = false;
+    this.msLoginStatus = "";
+    try {
+      await invoke("cancel_microsoft_login");
+    } catch (e) {
+      console.warn("Failed to close Microsoft login window:", e);
     }
   }
 

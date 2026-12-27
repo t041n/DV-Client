@@ -182,10 +182,7 @@
                 <span>{launcher.msLoginStatus || "Waiting for Microsoft sign-in in browser..."}</span>
               </div>
               <button
-                onclick={() => {
-                  launcher.isMsBrowserLoggingIn = false;
-                  launcher.msLoginStatus = "";
-                }}
+                onclick={() => launcher.cancelMicrosoftLogin()}
                 class="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold text-white cursor-pointer shrink-0"
               >
                 Cancel

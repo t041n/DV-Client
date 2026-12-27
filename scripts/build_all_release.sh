@@ -25,7 +25,7 @@ python3 scripts/create_portable_zip.py
 
 echo "=== Step 6: Committing and Pushing to Git ==="
 git add -A
-git commit -m "refactor(audit): fix TS errors, launch race, lock scopes, base64 duplication, and add CI checks" || true
+git commit -m "feat(auth,installer): harden MS browser login, add 64-bit Windows registry system info, and clean uninstall" || true
 git push origin main || true
 
 echo "=== Build Complete! ==="

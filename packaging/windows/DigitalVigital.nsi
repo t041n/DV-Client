@@ -14,6 +14,7 @@ SetCompressor /SOLID lzma
 !define PRODUCT_WEB_SITE "https://mc.digitalvigital.fun"
 !define PRODUCT_EXE "dv-launcher-app.exe"
 !define PRODUCT_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}"
+!define PRODUCT_APP_KEY "Software\${PRODUCT_SHORT_NAME}\Launcher"
 
 OutFile "..\..\dist\DigitalVigital-Setup-1.2.0.exe"
 BrandingText "Digital Vigital Launcher - High-Performance Minecraft Client"
@@ -39,6 +40,9 @@ InstallDirRegKey HKLM "${PRODUCT_UNINST_KEY}" "InstallLocation"
 ; MUI2 Modern User Interface Configuration
 ; ==============================================================================
 !include "MUI2.nsh"
+!include "x64.nsh"
+!include "FileFunc.nsh"
+!include "LogicLib.nsh"
 
 !define MUI_ABORTWARNING
 !define MUI_ICON "..\..\assets\logo.ico"
@@ -86,6 +90,12 @@ InstallDirRegKey HKLM "${PRODUCT_UNINST_KEY}" "InstallLocation"
 ; Initialization & Single Instance Guard
 ; ==============================================================================
 Function .onInit
+    SetRegView 64
+    ReadRegStr $0 HKLM "${PRODUCT_APP_KEY}" "InstallDir"
+    ${If} $0 != ""
+        StrCpy $INSTDIR $0
+    ${EndIf}
+
     ; Single installer instance mutex
     System::Call 'kernel32::CreateMutex(p 0, i 0, t "DigitalVigitalSetupMutex") ?e'
     Pop $R0
@@ -98,6 +108,8 @@ FunctionEnd
 ; Main Installation Section
 ; ==============================================================================
 Section "MainSection" SEC01
+    SetRegView 64
+    SetShellVarContext all
     SetOutPath "$INSTDIR"
     SetOverwrite on
 
@@ -148,16 +160,50 @@ Section "MainSection" SEC01
     WriteRegDWORD HKLM "${PRODUCT_UNINST_KEY}" "EstimatedSize" 28000
     WriteRegDWORD HKLM "${PRODUCT_UNINST_KEY}" "NoModify" 1
     WriteRegDWORD HKLM "${PRODUCT_UNINST_KEY}" "NoRepair" 1
+
+    ; System & Installation Metadata Registry Entries (64-bit native HKLM)
+    ${If} ${RunningX64}
+        StrCpy $R1 "x64"
+    ${Else}
+        StrCpy $R1 "x86"
+    ${EndIf}
+
+    ReadRegStr $R2 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion" "ProductName"
+    ReadRegStr $R3 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion" "DisplayVersion"
+    ReadRegStr $R4 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion" "CurrentBuildNumber"
+    ReadRegDWORD $R5 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion" "UBR"
+    StrCpy $R6 "$R2 $R3 (Build $R4.$R5)"
+
+    ${GetTime} "" "LS" $0 $1 $2 $3 $4 $5 $6
+    StrCpy $R7 "$2-$1-$0T$4:$5:$6"
+
+    WriteRegStr       HKLM "${PRODUCT_APP_KEY}" "InstallDir"     "$INSTDIR"
+    WriteRegStr       HKLM "${PRODUCT_APP_KEY}" "Version"        "${PRODUCT_VERSION}"
+    WriteRegExpandStr HKLM "${PRODUCT_APP_KEY}" "DataDir"        "%APPDATA%\DigitalVigital"
+    WriteRegStr       HKLM "${PRODUCT_APP_KEY}" "ExecutablePath" "$INSTDIR\${PRODUCT_EXE}"
+    WriteRegStr       HKLM "${PRODUCT_APP_KEY}" "OSVersion"      "$R6"
+    WriteRegStr       HKLM "${PRODUCT_APP_KEY}" "Architecture"   "$R1"
+    WriteRegStr       HKLM "${PRODUCT_APP_KEY}" "InstallDate"    "$R7"
 SectionEnd
 
 ; ==============================================================================
 ; Uninstallation Section
 ; ==============================================================================
 Section "Uninstall"
-    ; Remove application files
+    SetRegView 64
+
+    ; Ensure running launcher processes are closed before deleting files
+    nsExec::Exec 'taskkill /F /IM "${PRODUCT_EXE}"'
+    nsExec::Exec 'taskkill /F /IM "DigitalVigitalLauncher.exe"'
+    Sleep 300
+
+    ; Remove application files & any legacy installer leftovers
     Delete "$INSTDIR\${PRODUCT_EXE}"
     Delete "$INSTDIR\DigitalVigitalLauncher.exe"
     Delete "$INSTDIR\WebView2Loader.dll"
+    Delete "$INSTDIR\dv_core.dll"
+    Delete "$INSTDIR\DigitalVigital.cer"
+    Delete "$INSTDIR\Trust-DigitalVigital.bat"
     Delete "$INSTDIR\logo.png"
     Delete "$INSTDIR\logo.ico"
     Delete "$INSTDIR\minecraft.png"
@@ -168,11 +214,21 @@ Section "Uninstall"
     Delete "$INSTDIR\LICENSE"
     Delete "$INSTDIR\Uninstall.exe"
 
-    ; Remove Shortcuts
+    ; Remove Shortcuts from both All Users and Current User contexts
+    SetShellVarContext all
     Delete "$SMPROGRAMS\Digital Vigital Launcher\Digital Vigital Launcher.lnk"
     Delete "$SMPROGRAMS\Digital Vigital Launcher\Uninstall Digital Vigital.lnk"
     RMDir "$SMPROGRAMS\Digital Vigital Launcher"
-    ; Also cleanup legacy shortcuts if present
+    Delete "$SMPROGRAMS\Digital Vigital\Digital Vigital.lnk"
+    Delete "$SMPROGRAMS\Digital Vigital\Uninstall.lnk"
+    RMDir "$SMPROGRAMS\Digital Vigital"
+    Delete "$DESKTOP\Digital Vigital Launcher.lnk"
+    Delete "$DESKTOP\Digital Vigital.lnk"
+
+    SetShellVarContext current
+    Delete "$SMPROGRAMS\Digital Vigital Launcher\Digital Vigital Launcher.lnk"
+    Delete "$SMPROGRAMS\Digital Vigital Launcher\Uninstall Digital Vigital.lnk"
+    RMDir "$SMPROGRAMS\Digital Vigital Launcher"
     Delete "$SMPROGRAMS\Digital Vigital\Digital Vigital.lnk"
     Delete "$SMPROGRAMS\Digital Vigital\Uninstall.lnk"
     RMDir "$SMPROGRAMS\Digital Vigital"
@@ -182,7 +238,19 @@ Section "Uninstall"
     ; Remove Install directory if empty
     RMDir "$INSTDIR"
 
-    ; Clean up registry
+    ; Clean up runtime app caches & temp files (preserves user worlds/instances in %APPDATA%\DigitalVigital)
+    RMDir /r "$LOCALAPPDATA\fun.digitalvigital.launcher"
+    RMDir /r "$LOCALAPPDATA\digitalvigital"
+    Delete "$TEMP\dv_skin_*.png"
+    Delete "$TEMP\dv_cape_*.png"
+
+    ; Clean up all application, uninstall, and legacy registry entries
+    DeleteRegKey HKLM "${PRODUCT_APP_KEY}"
+    DeleteRegKey /ifempty HKLM "Software\${PRODUCT_SHORT_NAME}"
+    DeleteRegKey HKCU "${PRODUCT_APP_KEY}"
+    DeleteRegKey /ifempty HKCU "Software\${PRODUCT_SHORT_NAME}"
     DeleteRegKey HKLM "${PRODUCT_UNINST_KEY}"
-    DeleteRegKey /ifempty HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Digital Vigital"
+    DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Digital Vigital"
+    DeleteRegKey HKLM "Software\Classes\dv"
+    DeleteRegKey HKCU "Software\Classes\dv"
 SectionEnd

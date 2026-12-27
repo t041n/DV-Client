@@ -139,9 +139,15 @@ impl MicrosoftAuthClient {
                 }
             }
         }
-        if let Some(idx) = trimmed.find("code=") {
-            let after = &trimmed[idx + 5..];
-            return after.split('&').next().unwrap_or(after).to_string();
+        // Fallback for schemeless URLs or raw query strings: only match exact `code=` parameter boundaries
+        for prefix in ["?code=", "&code="] {
+            if let Some(idx) = trimmed.find(prefix) {
+                let after = &trimmed[idx + prefix.len()..];
+                return after.split(['&', '#']).next().unwrap_or(after).to_string();
+            }
+        }
+        if let Some(after) = trimmed.strip_prefix("code=") {
+            return after.split(['&', '#']).next().unwrap_or(after).to_string();
         }
         trimmed.to_string()
     }

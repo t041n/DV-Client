@@ -1,8 +1,9 @@
-use crate::state::LauncherInfo;
+use crate::state::{AppState, GpuDto, LauncherInfo};
 use dv_launcher::branding;
+use dv_launcher::gpu_detector::GpuDetector;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, State};
 use tokio::io::AsyncWriteExt;
 
 pub const GITHUB_RELEASES_API: &str =
@@ -347,4 +348,297 @@ pub async fn download_and_install_update(
     }
 
     Ok(dest_path.to_string_lossy().to_string())
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct RegistryInstallInfo {
+    pub installed_via_installer: bool,
+    pub install_dir: Option<String>,
+    pub version: Option<String>,
+    pub data_dir: Option<String>,
+    pub executable_path: Option<String>,
+    pub os_version: Option<String>,
+    pub architecture: Option<String>,
+    pub install_date: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct CpuInfoDto {
+    pub name: String,
+    pub architecture: String,
+    pub logical_cores: u32,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct MemoryInfoDto {
+    pub total_bytes: u64,
+    pub available_bytes: u64,
+    pub total_mb: u64,
+    pub available_mb: u64,
+    pub used_percent: u32,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct SystemInfoDto {
+    pub os_name: String,
+    pub os_version: String,
+    pub os_build: Option<String>,
+    pub architecture: String,
+    pub install_dir: String,
+    pub data_dir: String,
+    pub executable_path: String,
+    pub launcher_version: String,
+    pub cpu: CpuInfoDto,
+    pub memory: MemoryInfoDto,
+    pub gpus: Vec<GpuDto>,
+    pub registry: RegistryInstallInfo,
+}
+
+#[cfg(target_os = "windows")]
+fn expand_env_vars_simple(raw: &str) -> String {
+    let mut out = raw.to_string();
+    if out.contains("%APPDATA%") {
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            out = out.replace("%APPDATA%", &appdata);
+        }
+    }
+    if out.contains("%LOCALAPPDATA%") {
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            out = out.replace("%LOCALAPPDATA%", &local);
+        }
+    }
+    out
+}
+
+#[cfg(target_os = "windows")]
+pub fn read_windows_registry_install_info() -> RegistryInstallInfo {
+    use winreg::enums::*;
+    use winreg::RegKey;
+
+    const SUBKEY: &str = r"Software\Digital Vigital\Launcher";
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+
+    let key = hklm
+        .open_subkey_with_flags(SUBKEY, KEY_READ | KEY_WOW64_64KEY)
+        .or_else(|_| hklm.open_subkey_with_flags(SUBKEY, KEY_READ | KEY_WOW64_32KEY))
+        .or_else(|_| hkcu.open_subkey_with_flags(SUBKEY, KEY_READ | KEY_WOW64_64KEY))
+        .or_else(|_| hkcu.open_subkey(SUBKEY));
+
+    let Ok(key) = key else {
+        return RegistryInstallInfo::default();
+    };
+
+    let data_dir = key
+        .get_value::<String, _>("DataDir")
+        .ok()
+        .map(|s| expand_env_vars_simple(&s));
+
+    RegistryInstallInfo {
+        installed_via_installer: true,
+        install_dir: key.get_value::<String, _>("InstallDir").ok(),
+        version: key.get_value::<String, _>("Version").ok(),
+        data_dir,
+        executable_path: key.get_value::<String, _>("ExecutablePath").ok(),
+        os_version: key.get_value::<String, _>("OSVersion").ok(),
+        architecture: key.get_value::<String, _>("Architecture").ok(),
+        install_date: key.get_value::<String, _>("InstallDate").ok(),
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn read_windows_registry_install_info() -> RegistryInstallInfo {
+    RegistryInstallInfo::default()
+}
+
+#[cfg(target_os = "windows")]
+fn read_live_os_cpu_memory() -> (String, String, Option<String>, CpuInfoDto, MemoryInfoDto) {
+    use winreg::enums::*;
+    use winreg::RegKey;
+
+    #[repr(C)]
+    #[allow(non_snake_case, clippy::upper_case_acronyms)]
+    struct MEMORYSTATUSEX {
+        dwLength: u32,
+        dwMemoryLoad: u32,
+        ullTotalPhys: u64,
+        ullAvailPhys: u64,
+        ullTotalPageFile: u64,
+        ullAvailPageFile: u64,
+        ullTotalVirtual: u64,
+        ullAvailVirtual: u64,
+        ullAvailExtendedVirtual: u64,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GlobalMemoryStatusEx(lpBuffer: *mut MEMORYSTATUSEX) -> i32;
+    }
+
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let (os_name, os_version, os_build) = if let Ok(nt) = hklm.open_subkey_with_flags(
+        r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+        KEY_READ | KEY_WOW64_64KEY,
+    ) {
+        let mut prod: String = nt
+            .get_value("ProductName")
+            .unwrap_or_else(|_| "Windows".to_string());
+        let display_ver: String = nt.get_value("DisplayVersion").unwrap_or_default();
+        let build_str: String = nt.get_value("CurrentBuildNumber").unwrap_or_default();
+        let ubr: u32 = nt.get_value("UBR").unwrap_or(0);
+
+        if let Ok(build_num) = build_str.trim().parse::<u32>() {
+            if build_num >= 22000 && prod.contains("Windows 10") {
+                prod = prod.replace("Windows 10", "Windows 11");
+            }
+        }
+
+        let full_build = if !build_str.is_empty() && ubr > 0 {
+            Some(format!("{}.{}", build_str, ubr))
+        } else if !build_str.is_empty() {
+            Some(build_str.clone())
+        } else {
+            None
+        };
+        let ver_str = if !display_ver.is_empty() {
+            display_ver
+        } else {
+            full_build.clone().unwrap_or_default()
+        };
+        (prod, ver_str, full_build)
+    } else {
+        ("Windows".to_string(), String::new(), None)
+    };
+
+    let cpu_name = hklm
+        .open_subkey_with_flags(
+            r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            KEY_READ | KEY_WOW64_64KEY,
+        )
+        .and_then(|k| k.get_value::<String, _>("ProcessorNameString"))
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|_| "x86_64 Processor".to_string());
+
+    let logical_cores = std::thread::available_parallelism()
+        .map(|n| n.get() as u32)
+        .unwrap_or(1);
+
+    let cpu = CpuInfoDto {
+        name: cpu_name,
+        architecture: std::env::consts::ARCH.to_string(),
+        logical_cores,
+    };
+
+    let mut stat = MEMORYSTATUSEX {
+        dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+        dwMemoryLoad: 0,
+        ullTotalPhys: 0,
+        ullAvailPhys: 0,
+        ullTotalPageFile: 0,
+        ullAvailPageFile: 0,
+        ullTotalVirtual: 0,
+        ullAvailVirtual: 0,
+        ullAvailExtendedVirtual: 0,
+    };
+    let ok = unsafe { GlobalMemoryStatusEx(&mut stat) } != 0;
+    let memory = if ok {
+        MemoryInfoDto {
+            total_bytes: stat.ullTotalPhys,
+            available_bytes: stat.ullAvailPhys,
+            total_mb: stat.ullTotalPhys / (1024 * 1024),
+            available_mb: stat.ullAvailPhys / (1024 * 1024),
+            used_percent: stat.dwMemoryLoad,
+        }
+    } else {
+        MemoryInfoDto {
+            total_bytes: 0,
+            available_bytes: 0,
+            total_mb: 0,
+            available_mb: 0,
+            used_percent: 0,
+        }
+    };
+
+    (os_name, os_version, os_build, cpu, memory)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn read_live_os_cpu_memory() -> (String, String, Option<String>, CpuInfoDto, MemoryInfoDto) {
+    let os_name = std::env::consts::OS.to_string();
+    let logical_cores = std::thread::available_parallelism()
+        .map(|n| n.get() as u32)
+        .unwrap_or(1);
+    let cpu = CpuInfoDto {
+        name: format!("{} CPU", std::env::consts::ARCH),
+        architecture: std::env::consts::ARCH.to_string(),
+        logical_cores,
+    };
+    let memory = MemoryInfoDto {
+        total_bytes: 0,
+        available_bytes: 0,
+        total_mb: 0,
+        available_mb: 0,
+        used_percent: 0,
+    };
+    (os_name, String::new(), None, cpu, memory)
+}
+
+#[tauri::command]
+pub fn get_install_registry_info() -> RegistryInstallInfo {
+    read_windows_registry_install_info()
+}
+
+#[tauri::command]
+pub async fn get_system_info(state: State<'_, AppState>) -> Result<SystemInfoDto, String> {
+    let data_dir = {
+        let cm = state.config_mgr.lock().await;
+        cm.config.base_path().to_string_lossy().to_string()
+    };
+
+    tokio::task::spawn_blocking(move || {
+        let registry = read_windows_registry_install_info();
+        let (os_name, os_version, os_build, cpu, memory) = read_live_os_cpu_memory();
+
+        let exe_path = std::env::current_exe()
+            .ok()
+            .map(|p| p.to_string_lossy().trim_start_matches(r"\\?\").to_string())
+            .unwrap_or_default();
+
+        let install_dir = registry.install_dir.clone().unwrap_or_else(|| {
+            std::env::current_exe()
+                .ok()
+                .and_then(|p| {
+                    p.parent()
+                        .map(|d| d.to_string_lossy().trim_start_matches(r"\\?\").to_string())
+                })
+                .unwrap_or_default()
+        });
+
+        let gpus = GpuDetector::detect_gpus()
+            .into_iter()
+            .filter(|g| g.id != "auto")
+            .map(|g| GpuDto {
+                id: g.id,
+                name: g.name,
+                is_discrete: g.is_discrete,
+            })
+            .collect();
+
+        SystemInfoDto {
+            os_name,
+            os_version,
+            os_build,
+            architecture: cpu.architecture.clone(),
+            install_dir,
+            data_dir,
+            executable_path: registry.executable_path.clone().unwrap_or(exe_path),
+            launcher_version: branding::APP_VERSION.to_string(),
+            cpu,
+            memory,
+            gpus,
+            registry,
+        }
+    })
+    .await
+    .map_err(|e| format!("System info task failed: {}", e))
 }
