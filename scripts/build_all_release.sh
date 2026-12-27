@@ -25,7 +25,7 @@ python3 scripts/create_portable_zip.py
 
 echo "=== Step 6: Committing and Pushing to Git ==="
 git add -A
-git commit -m "perf(frontend,backend): fix Tailwind 110s scan, code-split tabs, eliminate Rust warnings and mutex contention" || true
+git commit -m "refactor(audit): fix TS errors, launch race, lock scopes, base64 duplication, and add CI checks" || true
 git push origin main || true
 
 echo "=== Build Complete! ==="

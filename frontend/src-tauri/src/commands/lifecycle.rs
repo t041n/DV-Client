@@ -22,21 +22,26 @@ pub async fn launch_game(
         return Err("A Minecraft game instance is already running.".to_string());
     }
 
-    if state.is_launching.load(Ordering::SeqCst) {
+    if state
+        .is_launching
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
         return Err("Launch process is already underway.".to_string());
     }
 
-    state.is_launching.store(true, Ordering::SeqCst);
-
-    let (inst, config_clone) = {
-        let mgr = state.instance_mgr.lock().await;
+    let config_clone = {
         let cm = state.config_mgr.lock().await;
-        let target_id = instance_id.or_else(|| cm.config.active_instance_id.clone());
-        let target = match target_id {
+        cm.config.clone()
+    };
+
+    let target_id = instance_id.or_else(|| config_clone.active_instance_id.clone());
+    let inst = {
+        let mgr = state.instance_mgr.lock().await;
+        match target_id {
             Some(ref id) => mgr.instances.get(id).cloned(),
             None => None,
-        };
-        (target, cm.config.clone())
+        }
     };
 
     let inst = match inst {
@@ -51,8 +56,7 @@ pub async fn launch_game(
 
     let account = {
         let auth = state.auth_client.lock().await;
-        let cm = state.config_mgr.lock().await;
-        auth.get_active_account(cm.config.active_account_id.as_deref())
+        auth.get_active_account(config_clone.active_account_id.as_deref())
             .or_else(|| auth.accounts.values().next().cloned())
     };
 
@@ -95,7 +99,7 @@ pub async fn launch_game(
         }
 
         // Check launcher-managed runtimes directory first (avoids full system scan)
-        let managed = JavaDetector::scan_extra_roots_only(&[runtimes_dir_for_java.clone()]);
+        let managed = JavaDetector::scan_extra_roots_only(std::slice::from_ref(&runtimes_dir_for_java));
         if let Some(j) = JavaDetector::find_best_java(&managed, &mc_ver_for_java) {
             return Some(j.path.clone());
         }

@@ -260,7 +260,7 @@ pub async fn download_and_install_update(
 
     let fname = download_url
         .split('/')
-        .last()
+        .next_back()
         .and_then(|f| f.split('?').next())
         .unwrap_or("dv-launcher-update.exe");
 

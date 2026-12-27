@@ -163,7 +163,7 @@ impl LaunchArgumentBuilder {
                 if let Some(file_name) = path.file_name().and_then(|f| f.to_str()) {
                     let clean_artifact = if file_name.starts_with("asm-") {
                         let parts: Vec<&str> = file_name.trim_end_matches(".jar").split('-').collect();
-                        if parts.len() >= 2 && !parts[1].chars().next().map_or(false, |c| c.is_ascii_digit()) {
+                        if parts.len() >= 2 && !parts[1].chars().next().is_some_and(|c| c.is_ascii_digit()) {
                             format!("{}-{}", parts[0], parts[1])
                         } else {
                             parts[0].to_string()
@@ -220,12 +220,11 @@ impl LaunchArgumentBuilder {
             for arg in custom_args {
                 let mut trimmed = arg.trim();
                 // Strip redundant enclosing quotes e.g. "-Xmx4G" or "-Dprop=value"
-                if (trimmed.starts_with('"') && trimmed.ends_with('"'))
-                    || (trimmed.starts_with('\'') && trimmed.ends_with('\''))
+                if ((trimmed.starts_with('"') && trimmed.ends_with('"'))
+                    || (trimmed.starts_with('\'') && trimmed.ends_with('\'')))
+                    && trimmed.len() >= 2
                 {
-                    if trimmed.len() >= 2 {
-                        trimmed = &trimmed[1..trimmed.len() - 1].trim();
-                    }
+                    trimmed = trimmed[1..trimmed.len() - 1].trim();
                 }
                 if !trimmed.is_empty() {
                     if trimmed.starts_with("-D") {

@@ -407,11 +407,9 @@ pub async fn uninstall_modrinth_mod(
                     || name == format!("{}.jar", slug_dash)
                     || name == format!("{}.jar.disabled", slug_dash);
 
-                if is_exact_match {
-                    if std::fs::remove_file(&path).is_ok() {
-                        removed = true;
-                        dv_launcher::instances::unrecord_installed_mod(&mods_dir, &name);
-                    }
+                if is_exact_match && std::fs::remove_file(&path).is_ok() {
+                    removed = true;
+                    dv_launcher::instances::unrecord_installed_mod(&mods_dir, &name);
                 }
             }
         }
@@ -482,7 +480,7 @@ pub async fn get_installed_content(
         });
     }
 
-    items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    items.sort_by_key(|a| a.name.to_lowercase());
     Ok(items)
 }
 

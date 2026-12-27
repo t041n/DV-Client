@@ -160,7 +160,7 @@ export class LauncherState {
     this.activeTab = tab;
     let detail = "";
     if (tab === "play") {
-      detail = this.activeInstance ? `${this.activeInstance.name} (${this.activeInstance.minecraft_version})` : "Ready to Play";
+      detail = this.activeInstance ? `${this.activeInstance.name} (${this.activeInstance.mc_version})` : "Ready to Play";
     } else if (tab === "instances") {
       detail = `Managing ${this.instances.length} Profiles`;
     } else if (tab === "mods") {
@@ -188,18 +188,24 @@ export class LauncherState {
   async init() {
     try {
       this.launcherInfo = await invoke("get_launcher_info");
-    } catch (_) { }
+    } catch (e) {
+      console.warn("Failed to load launcher info:", e);
+    }
 
-    await this.refreshAccounts();
+    await Promise.allSettled([
+      this.refreshAccounts(),
+      this.refreshInstances(),
+      this.checkHardwareAndJava(),
+      this.loadSettings(),
+      this.loadMinecraftVersions(),
+      this.loadFavoriteServers(),
+    ]);
+
     if (!this.activeAccount && this.accounts.length === 0) {
       this.showAccountModal = true;
     }
-    await this.refreshInstances();
-    await this.checkHardwareAndJava();
-    await this.loadSettings();
-    await this.loadMinecraftVersions();
+
     await this.loadPlayerSkin();
-    await this.loadFavoriteServers();
     this.setActiveTab(this.activeTab);
 
     // Check for launcher updates in background
@@ -292,7 +298,7 @@ export class LauncherState {
         this.msLoginStatus = event.payload;
       });
 
-      await listen<AccountItem>("ms-login-success", async (event) => {
+      await listen<Account>("ms-login-success", async (event) => {
         this.isMsBrowserLoggingIn = false;
         this.isMsLoggingIn = false;
         this.msLoginStatus = "";
@@ -377,7 +383,7 @@ export class LauncherState {
 
   async createInstance(name: string, mcVersion: string, loader: string) {
     try {
-      const created = await invoke<InstanceItem>("create_instance", {
+      const created = await invoke<Instance>("create_instance", {
         name,
         mcVersion,
         loader

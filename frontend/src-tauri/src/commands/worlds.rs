@@ -24,28 +24,7 @@ pub struct ScreenshotDto {
     pub thumbnail_base64: Option<String>,
 }
 
-fn fast_base64_encode(data: &[u8]) -> String {
-    const B64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity((data.len() + 2) / 3 * 4);
-    for chunk in data.chunks(3) {
-        let b0 = chunk[0] as usize;
-        let b1 = if chunk.len() > 1 { chunk[1] as usize } else { 0 };
-        let b2 = if chunk.len() > 2 { chunk[2] as usize } else { 0 };
-        out.push(B64[b0 >> 2] as char);
-        out.push(B64[((b0 & 3) << 4) | (b1 >> 4)] as char);
-        if chunk.len() > 1 {
-            out.push(B64[((b1 & 15) << 2) | (b2 >> 6)] as char);
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(B64[b2 & 63] as char);
-        } else {
-            out.push('=');
-        }
-    }
-    out
-}
+use dv_launcher::skins::fast_base64_encode;
 
 fn dir_size(path: &Path) -> u64 {
     use rayon::prelude::*;
@@ -153,7 +132,7 @@ pub async fn get_instance_worlds(
             })
             .collect();
 
-        worlds.sort_by(|a, b| b.last_played_timestamp.cmp(&a.last_played_timestamp));
+        worlds.sort_by_key(|a| std::cmp::Reverse(a.last_played_timestamp));
         Ok(worlds)
     })
     .await
@@ -249,7 +228,7 @@ pub async fn backup_world(
 
             if p.is_dir() {
                 writer
-                    .add_directory(&format!("{}/", relative), options)
+                    .add_directory(format!("{}/", relative), options)
                     .map_err(|e| e.to_string())?;
                 add_dir_to_zip(writer, root, &p, options)?;
             } else {
@@ -498,7 +477,7 @@ pub async fn get_instance_screenshots(
             })
             .collect();
 
-        screenshots.sort_by(|a, b| b.modified_timestamp.cmp(&a.modified_timestamp));
+        screenshots.sort_by_key(|a| std::cmp::Reverse(a.modified_timestamp));
         Ok(screenshots)
     })
     .await

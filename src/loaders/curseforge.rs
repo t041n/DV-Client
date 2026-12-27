@@ -58,7 +58,9 @@ impl Default for CurseForgeClient {
 impl CurseForgeClient {
     pub fn new() -> Self {
         let mut headers = HeaderMap::new();
-        if let Ok(key) = HeaderValue::from_str(CURSEFORGE_API_KEY) {
+        let api_key = std::env::var("CURSEFORGE_API_KEY")
+            .unwrap_or_else(|_| CURSEFORGE_API_KEY.to_string());
+        if let Ok(key) = HeaderValue::from_str(&api_key) {
             headers.insert("x-api-key", key);
         }
 

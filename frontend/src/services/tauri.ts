@@ -42,12 +42,16 @@ export const TauriService = {
     return invoke("logout_account", { accountId });
   },
 
-  startMicrosoftLogin(): Promise<{ auth_url: string; flow_id: string }> {
+  startMicrosoftLogin(): Promise<string> {
     return invoke("start_microsoft_login");
   },
 
-  completeMicrosoftLogin(flowId: string, authCode: string): Promise<Account> {
-    return invoke("complete_microsoft_login", { flowId, authCode });
+  loginMicrosoftBrowser(): Promise<void> {
+    return invoke("login_microsoft_browser");
+  },
+
+  completeMicrosoftLogin(code: string): Promise<Account> {
+    return invoke("complete_microsoft_login", { code });
   },
 
   // --- Instances & Versions ---

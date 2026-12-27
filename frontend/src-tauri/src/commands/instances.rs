@@ -59,16 +59,22 @@ pub async fn get_all_minecraft_versions(
 
 #[tauri::command]
 pub async fn get_instances(state: State<'_, AppState>) -> Result<Vec<InstanceDto>, String> {
+    let (active_id, global_max) = {
+        let cm = state.config_mgr.lock().await;
+        (
+            cm.config.active_instance_id.clone(),
+            cm.config.default_max_memory_mb,
+        )
+    };
+
     let mgr = state.instance_mgr.lock().await;
-    let cm = state.config_mgr.lock().await;
-    let active_id = cm.config.active_instance_id.as_deref();
-    let global_max = cm.config.default_max_memory_mb;
+    let active_id_ref = active_id.as_deref();
 
     let mut list: Vec<InstanceDto> = mgr
         .instances
         .values()
         .map(|inst| {
-            let is_active = active_id == Some(&inst.id);
+            let is_active = active_id_ref == Some(&inst.id);
             let effective_max = if is_active && global_max > 0 {
                 global_max
             } else if inst.max_memory_mb > 0 && inst.max_memory_mb != 4096 {
