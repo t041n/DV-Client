@@ -84,11 +84,26 @@ pub async fn complete_microsoft_login(
     code: String,
     state: State<'_, AppState>,
 ) -> Result<AccountDto, String> {
-    let mut auth = state.auth_client.lock().await;
-    let acc = auth
-        .complete_login_with_code(&code)
+    let (client, client_id, verifier) = {
+        let auth = state.auth_client.lock().await;
+        auth.prepare_code_exchange().map_err(|e| e.to_string())?
+    };
+
+    let (acc, refresh_token) =
+        dv_launcher::accounts::MicrosoftAuthClient::exchange_code_stateless(
+            &client,
+            &client_id,
+            &code,
+            &verifier,
+        )
         .await
         .map_err(|e| e.to_string())?;
+
+    let acc = {
+        let mut auth = state.auth_client.lock().await;
+        auth.finish_microsoft_login(acc, refresh_token.as_deref())
+            .map_err(|e| e.to_string())?
+    };
 
     let mut cm = state.config_mgr.lock().await;
     cm.config.active_account_id = Some(acc.id.clone());
@@ -168,9 +183,29 @@ pub async fn login_microsoft_browser(
                             );
 
                             let state_ref = app_bg.state::<AppState>();
-                            let res = {
-                                let mut auth = state_ref.auth_client.lock().await;
-                                auth.complete_login_with_code(&code).await
+                            let prep_res = {
+                                let auth = state_ref.auth_client.lock().await;
+                                auth.prepare_code_exchange().map_err(|e| e.to_string())
+                            };
+                            let res = match prep_res {
+                                Ok((client, client_id, verifier)) => {
+                                    match dv_launcher::accounts::MicrosoftAuthClient::exchange_code_stateless(
+                                        &client,
+                                        &client_id,
+                                        &code,
+                                        &verifier,
+                                    )
+                                    .await
+                                    {
+                                        Ok((acc, refresh_token)) => {
+                                            let mut auth = state_ref.auth_client.lock().await;
+                                            auth.finish_microsoft_login(acc, refresh_token.as_deref())
+                                                .map_err(|e| e.to_string())
+                                        }
+                                        Err(e) => Err(e.to_string()),
+                                    }
+                                }
+                                Err(e) => Err(e),
                             };
 
                             match res {

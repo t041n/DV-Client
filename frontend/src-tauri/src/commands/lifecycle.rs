@@ -266,11 +266,20 @@ pub async fn launch_game(
     let auth_fut = async {
         let mut a = state.auth_client.lock().await;
         match a.get_or_refresh_token(&account.id).await {
-            Ok(tok) => tok,
-            Err(_) => account
-                .access_token
-                .clone()
-                .unwrap_or_else(|| "0".to_string()),
+            Ok(tok) => Ok(tok),
+            Err(e) => {
+                if account.account_type == "microsoft" {
+                    Err(format!(
+                        "Microsoft session expired or could not be refreshed ({}). Please sign in again in the Accounts menu.",
+                        e
+                    ))
+                } else {
+                    Ok(account
+                        .access_token
+                        .clone()
+                        .unwrap_or_else(|| "0".to_string()))
+                }
+            }
         }
     };
 
@@ -282,8 +291,17 @@ pub async fn launch_game(
         })
     };
 
-    let (_, pkg_res, loader_res, access_token, _) =
+    let (_, pkg_res, loader_res, access_token_res, _) =
         tokio::join!(mods_fut, pipeline_fut, loader_fut, auth_fut, gpu_fut);
+
+    let access_token = match access_token_res {
+        Ok(tok) => tok,
+        Err(e) => {
+            state.is_launching.store(false, Ordering::SeqCst);
+            let _ = app_handle.emit("launch-status", &e);
+            return Err(e);
+        }
+    };
 
     let version_pkg = match pkg_res {
         Ok(pkg) => pkg,

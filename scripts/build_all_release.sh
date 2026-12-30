@@ -25,7 +25,7 @@ python3 scripts/create_portable_zip.py
 
 echo "=== Step 6: Committing and Pushing to Git ==="
 git add -A
-git commit -m "feat(auth,installer): harden MS browser login, add 64-bit Windows registry system info, and clean uninstall" || true
+git commit -m "refactor(auth,ui,packaging): remove Inno Setup, harden MS auth/XErr/expiry, extract PlayTab modals, sync deb/rpm" || true
 git push origin main || true
 
 echo "=== Build Complete! ==="

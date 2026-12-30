@@ -1,5 +1,7 @@
 <script lang="ts">
   import { launcher } from "../../state/launcher.svelte";
+  import WorldsModal from "../modals/WorldsModal.svelte";
+  import ScreenshotsModal from "../modals/ScreenshotsModal.svelte";
   import {
     Play,
     Square,
@@ -22,9 +24,6 @@
     FileText,
     Info,
     User,
-    Trash2,
-    RefreshCw,
-    Image,
     Camera,
     Map,
     Archive,
@@ -33,7 +32,6 @@
 
   let showWorldsModal = $state(false);
   let showScreenshotsModal = $state(false);
-  let selectedPreviewImage = $state<string | null>(null);
 
   function getLoaderColor(loader: string = "") {
     const l = loader.toLowerCase();
@@ -46,21 +44,7 @@
     return "text-neutral-300 border-neutral-500/30 bg-neutral-500/15";
   }
 
-  function getRequiredJava(mcVersion: string = ""): number {
-    const parts = mcVersion.split(".");
-    if (parts.length >= 2) {
-      const minor = parseInt(parts[1], 10) || 21;
-      const patch = parseInt(parts[2], 10) || 0;
-      if (minor >= 21 || (minor === 20 && patch >= 5)) return 21;
-      if (minor >= 17) return 17;
-      return 8;
-    }
-    return 21;
-  }
-
-  const reqJava = $derived(
-    launcher.activeInstance ? getRequiredJava(launcher.activeInstance.mc_version) : 21
-  );
+  const reqJava = $derived(launcher.activeInstance?.required_java_version ?? 21);
   const hasCompatibleJava = $derived(
     launcher.detectedJavas.some((j) => j.major_version >= reqJava)
   );
@@ -664,230 +648,6 @@
     </div>
   </div>
 
-  <!-- World Saves & Backups Modal -->
-  {#if showWorldsModal}
-    <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in">
-      <div class="w-full max-w-2xl max-h-[85vh] p-6 rounded-3xl bg-[#0f111a] border border-white/15 shadow-2xl flex flex-col space-y-4">
-        <div class="flex items-center justify-between pb-3 border-b border-white/10 shrink-0">
-          <div class="flex items-center gap-2.5">
-            <div class="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-              <Map class="w-5 h-5" />
-            </div>
-            <div>
-              <h3 class="text-base font-bold text-white">Singleplayer World Saves</h3>
-              <p class="text-xs text-neutral-400">Manage worlds and create instant 1-click .zip backups</p>
-            </div>
-          </div>
-          <button
-            onclick={() => (showWorldsModal = false)}
-            class="p-2 rounded-xl hover:bg-white/10 text-neutral-400 hover:text-white transition-all cursor-pointer"
-          >
-            <X class="w-4 h-4" />
-          </button>
-        </div>
-
-        <div class="flex-1 overflow-y-auto space-y-3 min-h-[220px]">
-          {#if launcher.isLoadingWorlds}
-            <div class="py-12 flex flex-col items-center justify-center gap-2.5 text-neutral-400">
-              <RefreshCw class="w-6 h-6 animate-spin text-emerald-400" />
-              <span class="text-xs">Scanning saves folder...</span>
-            </div>
-          {:else if launcher.worlds.length === 0}
-            <div class="py-12 text-center text-xs text-neutral-400 space-y-2">
-              <Map class="w-8 h-8 mx-auto text-neutral-500" />
-              <p>No world saves found in this profile yet.</p>
-              <p class="text-neutral-500">Launch Minecraft and start a world to see it here!</p>
-            </div>
-          {:else}
-            {#each launcher.worlds as world}
-              <div class="p-4 rounded-2xl bg-white/[0.03] border border-white/8 hover:border-white/16 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div class="flex items-center gap-3 min-w-0">
-                  {#if world.icon_base64}
-                    <img src={world.icon_base64} alt={world.name} class="w-12 h-12 rounded-xl object-cover border border-white/10 shrink-0" />
-                  {:else}
-                    <div class="w-12 h-12 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-neutral-400 shrink-0">
-                      <Map class="w-6 h-6" />
-                    </div>
-                  {/if}
-                  <div class="min-w-0">
-                    <h4 class="text-sm font-bold text-white truncate">{world.name}</h4>
-                    <div class="flex items-center gap-2 text-[11px] font-mono text-neutral-400 mt-0.5">
-                      <span>Folder: {world.folder_name}</span>
-                      <span>•</span>
-                      <span>{(world.size_bytes / (1024 * 1024)).toFixed(1)} MB</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="flex items-center gap-2 shrink-0">
-                  <button
-                    onclick={() => launcher.backupWorld(world.folder_name)}
-                    disabled={world.isBackingUp}
-                    title="Create zip backup in backups directory"
-                    class="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/30 text-emerald-300 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
-                  >
-                    {#if world.isBackingUp}
-                      <div class="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
-                      <span>Zipping...</span>
-                    {:else}
-                      <Archive class="w-3.5 h-3.5" />
-                      <span>Backup .zip</span>
-                    {/if}
-                  </button>
-
-                  <button
-                    onclick={() => launcher.deleteWorld(world.folder_name)}
-                    title="Delete save folder"
-                    class="p-2 rounded-xl bg-white/5 hover:bg-rose-500/20 text-neutral-400 hover:text-rose-300 border border-white/10 transition-all cursor-pointer"
-                  >
-                    <Trash2 class="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            {/each}
-          {/if}
-        </div>
-
-        <div class="pt-3 border-t border-white/10 flex flex-wrap justify-between items-center gap-2 shrink-0">
-          <span class="text-xs text-neutral-400 font-mono">{launcher.worlds.length} worlds detected</span>
-          <div class="flex items-center gap-2">
-            <button
-              onclick={() => launcher.importWorld()}
-              class="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer border border-emerald-500/30"
-              title="Import a world save archive (.zip)"
-            >
-              <Download class="w-3.5 h-3.5" />
-              <span>Import .zip</span>
-            </button>
-            <button
-              onclick={() => launcher.importVanillaWorlds()}
-              class="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-neutral-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer border border-white/10"
-              title="Import worlds from Vanilla Minecraft (%APPDATA%/.minecraft/saves)"
-            >
-              <Sparkles class="w-3.5 h-3.5 text-amber-400" />
-              <span>Import Vanilla</span>
-            </button>
-            <button
-              onclick={() => launcher.openInstanceSaves()}
-              class="px-3.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-neutral-200 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer border border-white/10"
-            >
-              <FolderOpen class="w-3.5 h-3.5" />
-              <span>Open Saves Folder</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  {/if}
-
-  <!-- Screenshot Gallery Modal -->
-  {#if showScreenshotsModal}
-    <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in">
-      <div class="w-full max-w-4xl max-h-[90vh] p-6 rounded-3xl bg-[#0f111a] border border-white/15 shadow-2xl flex flex-col space-y-4">
-        <div class="flex items-center justify-between pb-3 border-b border-white/10 shrink-0">
-          <div class="flex items-center gap-2.5">
-            <div class="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400">
-              <Camera class="w-5 h-5" />
-            </div>
-            <div>
-              <h3 class="text-base font-bold text-white">In-Game Screenshot Gallery</h3>
-              <p class="text-xs text-neutral-400">View and inspect F2 captures from your gameplay</p>
-            </div>
-          </div>
-          <button
-            onclick={() => (showScreenshotsModal = false)}
-            class="p-2 rounded-xl hover:bg-white/10 text-neutral-400 hover:text-white transition-all cursor-pointer"
-          >
-            <X class="w-4 h-4" />
-          </button>
-        </div>
-
-        <div class="flex-1 overflow-y-auto min-h-[300px]">
-          {#if launcher.isLoadingScreenshots}
-            <div class="py-16 flex flex-col items-center justify-center gap-2.5 text-neutral-400">
-              <RefreshCw class="w-6 h-6 animate-spin text-amber-400" />
-              <span class="text-xs">Loading screenshots...</span>
-            </div>
-          {:else if launcher.screenshots.length === 0}
-            <div class="py-16 text-center text-xs text-neutral-400 space-y-2">
-              <Camera class="w-10 h-10 mx-auto text-neutral-500" />
-              <p>No screenshots taken yet in this profile.</p>
-              <p class="text-neutral-500">Press <strong>F2</strong> inside Minecraft to take a screenshot!</p>
-            </div>
-          {:else}
-            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-              {#each launcher.screenshots as shot}
-                <div class="group relative rounded-2xl overflow-hidden bg-black/40 border border-white/10 hover:border-amber-400/40 transition-all flex flex-col">
-                  {#if shot.thumbnail_base64}
-                    <!-- svelte-ignore a11y_click_events_have_key_events -->
-                    <!-- svelte-ignore a11y_no_static_element_interactions -->
-                    <div
-                      onclick={() => (selectedPreviewImage = shot.thumbnail_base64)}
-                      class="relative aspect-video overflow-hidden cursor-zoom-in"
-                    >
-                      <img
-                        src={shot.thumbnail_base64}
-                        alt={shot.filename}
-                        class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                      />
-                      <div class="absolute inset-0 bg-black/20 group-hover:bg-transparent transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
-                        <span class="px-2 py-1 rounded bg-black/70 text-white text-[10px] font-bold">Zoom</span>
-                      </div>
-                    </div>
-                  {:else}
-                    <div class="aspect-video bg-white/5 flex items-center justify-center text-neutral-400">
-                      <Image class="w-8 h-8" />
-                    </div>
-                  {/if}
-                  <div class="p-2.5 flex items-center justify-between text-[11px] font-mono text-neutral-400">
-                    <span class="truncate max-w-[120px]" title={shot.filename}>{shot.filename}</span>
-                    <button
-                      onclick={() => launcher.deleteScreenshot(shot.filename)}
-                      title="Delete screenshot"
-                      class="p-1 rounded text-neutral-400 hover:text-rose-400 transition-colors"
-                    >
-                      <Trash2 class="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              {/each}
-            </div>
-          {/if}
-        </div>
-
-        <div class="pt-3 border-t border-white/10 flex justify-between items-center shrink-0">
-          <span class="text-xs text-neutral-400 font-mono">{launcher.screenshots.length} screenshots found</span>
-          <button
-            onclick={() => launcher.openInstanceScreenshots()}
-            class="px-3.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-neutral-200 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer border border-white/10"
-          >
-            <FolderOpen class="w-3.5 h-3.5" />
-            <span>Open Screenshots Folder</span>
-          </button>
-        </div>
-      </div>
-    </div>
-  {/if}
-
-  <!-- Fullscreen Image Lightbox Preview -->
-  {#if selectedPreviewImage}
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div
-      onclick={() => (selectedPreviewImage = null)}
-      class="fixed inset-0 z-[60] flex items-center justify-center p-4 sm:p-8 bg-black/95 backdrop-blur-lg animate-in fade-in cursor-zoom-out"
-    >
-      <img
-        src={selectedPreviewImage}
-        alt="Screenshot Fullscreen Preview"
-        class="max-w-full max-h-full rounded-2xl object-contain shadow-2xl border border-white/10"
-      />
-      <button
-        onclick={() => (selectedPreviewImage = null)}
-        class="absolute top-6 right-6 p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-all cursor-pointer"
-      >
-        <X class="w-6 h-6" />
-      </button>
-    </div>
-  {/if}
+  <WorldsModal bind:open={showWorldsModal} />
+  <ScreenshotsModal bind:open={showScreenshotsModal} />
 </div>

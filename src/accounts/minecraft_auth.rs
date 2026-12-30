@@ -18,7 +18,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use thiserror::Error;
-use tracing::info;
+use tracing::{info, warn};
 
 #[derive(Debug, Error)]
 pub enum AuthError {
@@ -44,9 +44,11 @@ pub struct MinecraftAccount {
     #[serde(default)]
     pub last_login: u64,
 
-    // In-memory volatile access token (never serialized to disk)
+    // In-memory volatile access token & expiry (never serialized to disk)
     #[serde(skip)]
     pub access_token: Option<String>,
+    #[serde(skip)]
+    pub expires_at: Option<u64>,
 }
 
 fn default_account_type() -> String {
@@ -152,39 +154,89 @@ impl MicrosoftAuthClient {
         trimmed.to_string()
     }
 
-    /// Complete Microsoft authentication flow with received authorization code.
-    pub async fn complete_login_with_code(
-        &mut self,
-        auth_code: &str,
-    ) -> Result<MinecraftAccount, AuthError> {
-        let clean_code = Self::extract_auth_code(auth_code);
+    /// Parse descriptive Microsoft / Xbox Live / Minecraft API error responses.
+    fn parse_auth_error(stage: &str, status: reqwest::StatusCode, body: &str) -> AuthError {
+        if stage == "Minecraft profile" && status == reqwest::StatusCode::NOT_FOUND {
+            return AuthError::Protocol(
+                "This Microsoft account does not own Minecraft: Java Edition.".to_string(),
+            );
+        }
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(body) {
+            if let Some(xerr) = val.get("XErr").and_then(|v| v.as_u64()) {
+                let msg = match xerr {
+                    2148916233 => "This Microsoft account does not have an Xbox profile. Please sign in at xbox.com to create one.",
+                    2148916235 => "Xbox Live is not available in your country or region.",
+                    2148916236 | 2148916237 => "Adult verification is required on this Xbox account.",
+                    2148916238 => "This is a child account and must be added to a Microsoft Family by an adult.",
+                    _ => "Xbox Live authentication rejected.",
+                };
+                return AuthError::Protocol(format!("{} (XErr {})", msg, xerr));
+            }
+            if let Some(desc) = val.get("error_description").and_then(|v| v.as_str()) {
+                return AuthError::Protocol(format!("{}: {}", stage, desc));
+            }
+            if let Some(msg) = val.get("errorMessage").and_then(|v| v.as_str()) {
+                return AuthError::Protocol(format!("{}: {}", stage, msg));
+            }
+            if let Some(err) = val.get("error").and_then(|v| v.as_str()) {
+                return AuthError::Protocol(format!("{}: {}", stage, err));
+            }
+        }
+        AuthError::Protocol(format!("{} failed with HTTP {}", stage, status))
+    }
+
+    async fn read_json_checked(
+        stage: &str,
+        resp: reqwest::Response,
+    ) -> Result<serde_json::Value, AuthError> {
+        let status = resp.status();
+        let text = resp.text().await?;
+        if !status.is_success() {
+            return Err(Self::parse_auth_error(stage, status, &text));
+        }
+        serde_json::from_str(&text).map_err(AuthError::from)
+    }
+
+    /// Snapshot HTTP client, client_id, and current PKCE verifier for lock-free network login.
+    pub fn prepare_code_exchange(&self) -> Result<(Client, String, String), AuthError> {
         let pkce = self
             .current_pkce
-            .take()
+            .as_ref()
             .ok_or_else(|| AuthError::Protocol("No active PKCE challenge found".to_string()))?;
+        Ok((
+            self.client.clone(),
+            self.client_id.clone(),
+            pkce.verifier.clone(),
+        ))
+    }
+
+    /// Perform the 5-step Microsoft -> XBL -> XSTS -> Minecraft -> Profile OAuth exchange without holding any mutex.
+    pub async fn exchange_code_stateless(
+        client: &Client,
+        client_id: &str,
+        auth_code: &str,
+        code_verifier: &str,
+    ) -> Result<(MinecraftAccount, Option<String>), AuthError> {
+        let clean_code = Self::extract_auth_code(auth_code);
 
         // 1. Exchange OAuth code for MS token & refresh token
         let token_params = [
-            ("client_id", self.client_id.as_str()),
+            ("client_id", client_id),
             ("grant_type", "authorization_code"),
             ("code", clean_code.as_str()),
             ("redirect_uri", REDIRECT_URI),
-            ("code_verifier", pkce.verifier.as_str()),
+            ("code_verifier", code_verifier),
         ];
 
-        let ms_resp = self
-            .client
-            .post(TOKEN_ENDPOINT)
-            .form(&token_params)
-            .send()
-            .await?
-            .error_for_status()?;
-
-        let ms_data: serde_json::Value = ms_resp.json().await?;
+        let ms_resp = client.post(TOKEN_ENDPOINT).form(&token_params).send().await?;
+        let ms_data = Self::read_json_checked("Microsoft token exchange", ms_resp).await?;
         let ms_access_token = ms_data["access_token"].as_str().ok_or_else(|| {
             AuthError::Protocol("Missing access_token in MS response".to_string())
         })?;
-        let refresh_token = ms_data.get("refresh_token").and_then(|r| r.as_str());
+        let refresh_token = ms_data
+            .get("refresh_token")
+            .and_then(|r| r.as_str())
+            .map(|s| s.to_string());
 
         // 2. Exchange for XBL token
         let xbl_payload = json!({
@@ -197,15 +249,8 @@ impl MicrosoftAuthClient {
             "TokenType": "JWT"
         });
 
-        let xbl_resp = self
-            .client
-            .post(XBL_AUTH_ENDPOINT)
-            .json(&xbl_payload)
-            .send()
-            .await?
-            .error_for_status()?;
-
-        let xbl_data: serde_json::Value = xbl_resp.json().await?;
+        let xbl_resp = client.post(XBL_AUTH_ENDPOINT).json(&xbl_payload).send().await?;
+        let xbl_data = Self::read_json_checked("Xbox Live authentication", xbl_resp).await?;
         let xbl_token = xbl_data["Token"]
             .as_str()
             .ok_or_else(|| AuthError::Protocol("Missing XBL Token".to_string()))?;
@@ -223,15 +268,8 @@ impl MicrosoftAuthClient {
             "TokenType": "JWT"
         });
 
-        let xsts_resp = self
-            .client
-            .post(XSTS_AUTH_ENDPOINT)
-            .json(&xsts_payload)
-            .send()
-            .await?
-            .error_for_status()?;
-
-        let xsts_data: serde_json::Value = xsts_resp.json().await?;
+        let xsts_resp = client.post(XSTS_AUTH_ENDPOINT).json(&xsts_payload).send().await?;
+        let xsts_data = Self::read_json_checked("XSTS authorization", xsts_resp).await?;
         let xsts_token = xsts_data["Token"]
             .as_str()
             .ok_or_else(|| AuthError::Protocol("Missing XSTS Token".to_string()))?;
@@ -241,29 +279,20 @@ impl MicrosoftAuthClient {
             "identityToken": format!("XBL3.0 x={};{}", user_hash, xsts_token)
         });
 
-        let mc_resp = self
-            .client
-            .post(MC_AUTH_ENDPOINT)
-            .json(&mc_payload)
-            .send()
-            .await?
-            .error_for_status()?;
-
-        let mc_data: serde_json::Value = mc_resp.json().await?;
+        let mc_resp = client.post(MC_AUTH_ENDPOINT).json(&mc_payload).send().await?;
+        let mc_data = Self::read_json_checked("Minecraft token exchange", mc_resp).await?;
         let mc_access_token = mc_data["access_token"]
             .as_str()
             .ok_or_else(|| AuthError::Protocol("Missing Minecraft access token".to_string()))?;
+        let expires_in = mc_data["expires_in"].as_u64().unwrap_or(86400);
 
         // 5. Fetch Profile (UUID & Gamertag)
-        let profile_resp = self
-            .client
+        let profile_resp = client
             .get(MC_PROFILE_ENDPOINT)
             .bearer_auth(mc_access_token)
             .send()
-            .await?
-            .error_for_status()?;
-
-        let profile: serde_json::Value = profile_resp.json().await?;
+            .await?;
+        let profile = Self::read_json_checked("Minecraft profile", profile_resp).await?;
         let account_id = profile["id"]
             .as_str()
             .ok_or_else(|| AuthError::Protocol("Missing player ID".to_string()))?
@@ -272,11 +301,6 @@ impl MicrosoftAuthClient {
             .as_str()
             .ok_or_else(|| AuthError::Protocol("Missing player name".to_string()))?
             .to_string();
-
-        // Securely store refresh token in OS Keyring
-        if let Some(ref_token) = refresh_token {
-            let _ = self.vault.save_refresh_token(&account_id, ref_token);
-        }
 
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -290,7 +314,28 @@ impl MicrosoftAuthClient {
             avatar_url: Some(format!("https://crafthead.net/avatar/{}", account_id)),
             last_login: now,
             access_token: Some(mc_access_token.to_string()),
+            expires_at: Some(now + expires_in.saturating_sub(60)),
         };
+
+        Ok((account, refresh_token))
+    }
+
+    /// Persist a newly authenticated Microsoft account and its refresh token, clearing PKCE.
+    pub fn finish_microsoft_login(
+        &mut self,
+        account: MinecraftAccount,
+        refresh_token: Option<&str>,
+    ) -> Result<MinecraftAccount, AuthError> {
+        self.current_pkce = None;
+
+        if let Some(ref_token) = refresh_token {
+            if let Err(e) = self.vault.save_refresh_token(&account.id, ref_token) {
+                warn!(
+                    "Failed to save Microsoft refresh token in OS keyring for {}: {}",
+                    account.username, e
+                );
+            }
+        }
 
         self.accounts.insert(account.id.clone(), account.clone());
         self.save_accounts()?;
@@ -300,6 +345,17 @@ impl MicrosoftAuthClient {
             account.username
         );
         Ok(account)
+    }
+
+    /// Complete Microsoft authentication flow with received authorization code.
+    pub async fn complete_login_with_code(
+        &mut self,
+        auth_code: &str,
+    ) -> Result<MinecraftAccount, AuthError> {
+        let (client, client_id, verifier) = self.prepare_code_exchange()?;
+        let (account, refresh_token) =
+            Self::exchange_code_stateless(&client, &client_id, auth_code, &verifier).await?;
+        self.finish_microsoft_login(account, refresh_token.as_deref())
     }
 
     /// Validates an offline player username according to Minecraft standards:
@@ -364,6 +420,7 @@ impl MicrosoftAuthClient {
             avatar_url: Some(format!("https://crafthead.net/avatar/{}", formatted_uuid)),
             last_login: now,
             access_token: Some("0".to_string()),
+            expires_at: None,
         };
 
         self.accounts.insert(account.id.clone(), account.clone());
@@ -425,10 +482,9 @@ impl MicrosoftAuthClient {
             .post(TOKEN_ENDPOINT)
             .form(&token_params)
             .send()
-            .await?
-            .error_for_status()?;
+            .await?;
 
-        let ms_data: serde_json::Value = ms_resp.json().await?;
+        let ms_data = Self::read_json_checked("Microsoft token refresh", ms_resp).await?;
         let ms_access_token = ms_data["access_token"].as_str().ok_or_else(|| {
             AuthError::Protocol("Missing access_token in MS refresh response".to_string())
         })?;
@@ -436,7 +492,12 @@ impl MicrosoftAuthClient {
 
         // Update refresh token in vault if renewed by Microsoft
         if let Some(new_ref) = new_refresh_token {
-            let _ = self.vault.save_refresh_token(account_id, new_ref);
+            if let Err(e) = self.vault.save_refresh_token(account_id, new_ref) {
+                warn!(
+                    "Failed to update refresh token in OS keyring for {}: {}",
+                    account_id, e
+                );
+            }
         }
 
         // 2. Exchange for XBL token
@@ -455,10 +516,9 @@ impl MicrosoftAuthClient {
             .post(XBL_AUTH_ENDPOINT)
             .json(&xbl_payload)
             .send()
-            .await?
-            .error_for_status()?;
+            .await?;
 
-        let xbl_data: serde_json::Value = xbl_resp.json().await?;
+        let xbl_data = Self::read_json_checked("Xbox Live refresh", xbl_resp).await?;
         let xbl_token = xbl_data["Token"]
             .as_str()
             .ok_or_else(|| AuthError::Protocol("Missing XBL Token".to_string()))?;
@@ -481,10 +541,9 @@ impl MicrosoftAuthClient {
             .post(XSTS_AUTH_ENDPOINT)
             .json(&xsts_payload)
             .send()
-            .await?
-            .error_for_status()?;
+            .await?;
 
-        let xsts_data: serde_json::Value = xsts_resp.json().await?;
+        let xsts_data = Self::read_json_checked("XSTS refresh", xsts_resp).await?;
         let xsts_token = xsts_data["Token"]
             .as_str()
             .ok_or_else(|| AuthError::Protocol("Missing XSTS Token".to_string()))?;
@@ -499,24 +558,28 @@ impl MicrosoftAuthClient {
             .post(MC_AUTH_ENDPOINT)
             .json(&mc_payload)
             .send()
-            .await?
-            .error_for_status()?;
+            .await?;
 
-        let mc_data: serde_json::Value = mc_resp.json().await?;
+        let mc_data = Self::read_json_checked("Minecraft token refresh", mc_resp).await?;
         let mc_access_token = mc_data["access_token"]
             .as_str()
             .ok_or_else(|| AuthError::Protocol("Missing Minecraft access token".to_string()))?
             .to_string();
+        let expires_in = mc_data["expires_in"].as_u64().unwrap_or(86400);
 
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
 
-        // Update in-memory account
+        // Update in-memory account and persist updated last_login
         if let Some(acc) = self.accounts.get_mut(account_id) {
             acc.access_token = Some(mc_access_token.clone());
+            acc.expires_at = Some(now + expires_in.saturating_sub(60));
             acc.last_login = now;
+        }
+        if let Err(e) = self.save_accounts() {
+            warn!("Failed to persist refreshed account metadata: {}", e);
         }
 
         info!(
@@ -537,9 +600,17 @@ impl MicrosoftAuthClient {
             return Ok("0".to_string());
         }
 
-        if let Some(ref tok) = account.access_token {
-            if !tok.is_empty() && tok != "0" {
-                return Ok(tok.clone());
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let not_expired = account.expires_at.map_or(true, |exp| now < exp);
+
+        if not_expired {
+            if let Some(ref tok) = account.access_token {
+                if !tok.is_empty() && tok != "0" {
+                    return Ok(tok.clone());
+                }
             }
         }
 

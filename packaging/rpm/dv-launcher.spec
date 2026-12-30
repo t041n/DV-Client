@@ -1,15 +1,15 @@
 Name:           dv-launcher
-Version:        1.0.0
+Version:        1.2.0
 Release:        1%{?dist}
 Summary:        High-performance, minimal, and privacy-first Minecraft launcher in native Rust
 License:        Apache-2.0
-URL:            https://digitalvigital.com
+URL:            https://mc.digitalvigital.fun
 BuildArch:      x86_64
 
 %description
-Digital Vigital (DV) is a high-performance native Minecraft launcher written
-in 100% safe Rust with a modern Slint UI. Featuring zero tracking, single-instance
-RAM minimization, isolated modpack profiles, and instant launch capabilities.
+Digital Vigital (DV) is a high-performance native Minecraft launcher powered
+by Rust, Tauri v2, and Svelte. Featuring zero tracking, isolated modpack
+profiles, 1-click Microsoft auth, and instant launch capabilities.
 
 %install
 mkdir -p %{buildroot}%{_bindir}

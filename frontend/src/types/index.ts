@@ -16,6 +16,7 @@ export interface Instance {
   min_memory_mb: number;
   max_memory_mb: number;
   is_active: boolean;
+  required_java_version?: number;
 }
 
 export interface Account {

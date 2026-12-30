@@ -93,6 +93,9 @@ pub async fn get_instances(state: State<'_, AppState>) -> Result<Vec<InstanceDto
                 min_memory_mb: inst.min_memory_mb,
                 max_memory_mb: effective_max,
                 is_active,
+                required_java_version: dv_launcher::java_detector::JavaDetector::required_java_major_version(
+                    &inst.minecraft_version,
+                ),
             }
         })
         .collect();
@@ -174,12 +177,15 @@ pub async fn create_instance(
     Ok(InstanceDto {
         id: inst.id,
         name: inst.name,
-        mc_version: inst.minecraft_version,
+        mc_version: inst.minecraft_version.clone(),
         mod_loader: inst.mod_loader,
         last_played: inst.last_played,
         min_memory_mb: inst.min_memory_mb,
         max_memory_mb: inst.max_memory_mb,
         is_active: true,
+        required_java_version: dv_launcher::java_detector::JavaDetector::required_java_major_version(
+            &inst.minecraft_version,
+        ),
     })
 }
 

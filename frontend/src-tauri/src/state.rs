@@ -37,6 +37,7 @@ pub struct InstanceDto {
     pub min_memory_mb: u32,
     pub max_memory_mb: u32,
     pub is_active: bool,
+    pub required_java_version: u32,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
